@@ -3,6 +3,18 @@ import Testing
 @testable import FeatureBerrySDK
 
 @Suite struct FeatureBoardTests {
+    @Test func testerNamesAreTwoWordsAndRotationChangesTheName() {
+        var previous = BoardTesterName.generate()
+        for _ in 0..<100 {
+            #expect(BoardTesterName.adjectives.contains { adjective in
+                BoardTesterName.animals.contains { previous == adjective + $0 }
+            })
+            let next = BoardTesterName.generate(excluding: previous)
+            #expect(next != previous)
+            previous = next
+        }
+    }
+
     @Test func roadmapRequestUsesAppShortNameAndApiKeyQueryParameters() throws {
         let client = FeatureBoardClient(configuration: .init(
             appShortName: "StepDog",
@@ -195,6 +207,33 @@ import Testing
         #expect(json["testerEmail"] as? String == "tester@example.com")
         #expect(json["feedback"] as? String == "The screen flickers")
         #expect((json["checkedItems"] as? [String]) == [])
+    }
+
+    @Test func boardFeedbackIncludesTesterNameAfterRecordingRecovery() throws {
+        let context = BoardRecordingContext(
+            appShortName: "StepDog", baseURL: URL(string: "https://portal.featureberry.com")!,
+            codeword: "dark-mode", email: "tester@example.com", feedback: "The screen flickers",
+            testerName: "HappyBunny")
+        let restored = try JSONDecoder().decode(
+            BoardRecordingContext.self, from: JSONEncoder().encode(context))
+        let client = FeatureBerryClient(configuration: .init(apiKey: "sdk-key", baseURL: restored.baseURL))
+        for result in [context.result, restored.result] {
+            let request = try client.makeResultRequest(result)
+            let body = try #require(request.httpBody)
+            let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            #expect(json["testerEmail"] as? String == "tester@example.com")
+            #expect(json["feedback"] as? String == "Testing as HappyBunny\n\nThe screen flickers")
+        }
+    }
+
+    @Test func oldBoardRecordingContextDecodesWithoutTesterName() throws {
+        let json = """
+        {"appShortName":"StepDog","baseURL":"https://portal.featureberry.com",
+        "codeword":"dark-mode","email":"","feedback":"Feedback"}
+        """
+        let context = try JSONDecoder().decode(BoardRecordingContext.self, from: Data(json.utf8))
+        #expect(context.testerName == nil)
+        #expect(context.result.feedback == "Feedback")
     }
 
     @Test func roadmapRejectsUnknownNumericStatus() {

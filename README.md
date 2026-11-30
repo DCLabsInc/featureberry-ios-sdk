@@ -93,7 +93,11 @@ is attached to the resulting test record. If the app closes or crashes before
 submission completes, reopen the same board after relaunch to recover the pending
 recording and, after a crash, its crash log. Pending board recordings must be
 resolved before starting another test session. The board footer shows the current
-tester and controls `FeatureBerry.userIsTesting`.
+tester and controls `FeatureBerry.userIsTesting`. The tester name is a random
+two-word alias stored per app; tap it to choose another. Board feedback includes
+the alias in its feedback text, including when a recording is recovered. Aliases
+are generated locally and may collide across devices; globally unique names would
+require an API to reserve them.
 
 ## Feature flags and testing mode
 

@@ -75,6 +75,7 @@ private struct FeatureBoardView: View {
     @State private var suggestionName = ""
     @State private var suggestionDescription = ""
     @AppStorage private var email: String
+    @AppStorage private var testerName: String
     @State private var pendingAction: PendingAction?
     @State private var votedCodewords: Set<String> = []
     @State private var errorMessage: String?
@@ -85,6 +86,7 @@ private struct FeatureBoardView: View {
         self.apiKey = apiKey
         self.baseURL = baseURL
         _email = AppStorage(wrappedValue: "", "featureberry.email.\(appShortName)")
+        _testerName = AppStorage(wrappedValue: "", "featureberry.testerName.\(appShortName)")
     }
 
     private var client: FeatureBoardClient {
@@ -161,7 +163,8 @@ private struct FeatureBoardView: View {
                 if let feature = response?.features.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
                         feature: feature, appShortName: appShortName, apiKey: apiKey,
-                        baseURL: baseURL, email: email, onRecordingStarted: { dismiss() })
+                        baseURL: baseURL, email: email, testerName: testerName,
+                        onRecordingStarted: { dismiss() })
                 }
             }
         }
@@ -169,6 +172,7 @@ private struct FeatureBoardView: View {
             testingFooter
         }
         .task {
+            if testerName.isEmpty { testerName = BoardTesterName.generate() }
             FeatureBerrySessionManager.shared.recoverBoardSession(
                 appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
             await loadFeatures()
@@ -200,13 +204,22 @@ private struct FeatureBoardView: View {
     }
 
     private var testingFooter: some View {
-        Toggle(isOn: Binding(
-            get: { userIsTesting },
-            set: { userIsTesting = $0; FeatureBerry.userIsTesting = $0 }
-        )) {
-            Text("Testing as \(email.isEmpty ? "Anonymous" : email)")
-                .lineLimit(1)
-                .truncationMode(.middle)
+        HStack {
+            Text("Testing as")
+            Button {
+                testerName = BoardTesterName.generate(excluding: testerName)
+            } label: {
+                Text(testerName).underline()
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .accessibilityLabel("Tester name: \(testerName). Tap to change")
+            Spacer()
+            Toggle("Testing", isOn: Binding(
+                get: { userIsTesting },
+                set: { userIsTesting = $0; FeatureBerry.userIsTesting = $0 }
+            ))
+            .labelsHidden()
         }
         .foregroundStyle(.white)
         .tint(.pink)
@@ -313,6 +326,7 @@ private struct FeatureBoardDetail: View {
     let apiKey: String
     let baseURL: URL
     let email: String
+    let testerName: String
     let onRecordingStarted: () -> Void
 
     @State private var feedback = ""
@@ -326,9 +340,9 @@ private struct FeatureBoardDetail: View {
     }
 
     private var result: FeatureBerryTestResult {
-        FeatureBerryTestResult(
-            testType: .feature, codeword: codeword, testerEmail: email,
-            outcome: nil, feedback: feedback, checkedItems: [])
+        BoardRecordingContext(
+            appShortName: appShortName, baseURL: baseURL, codeword: codeword,
+            email: email, feedback: feedback, testerName: testerName).result
     }
 
     var body: some View {
@@ -402,7 +416,7 @@ private struct FeatureBoardDetail: View {
         do {
             let context = BoardRecordingContext(
                 appShortName: appShortName, baseURL: baseURL, codeword: codeword,
-                email: email, feedback: feedback)
+                email: email, feedback: feedback, testerName: testerName)
             try await FeatureBerrySessionManager.shared.startBoardRecording(context: context, apiKey: apiKey)
             onRecordingStarted()
         } catch {
