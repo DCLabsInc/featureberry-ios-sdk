@@ -60,6 +60,18 @@ import UIKit
         }
     }
 
+    @Test func savedTesterNamesGainOrUpdateTheirVendorIDSuffix() {
+        let vendorIdentifier = "1234-ABCD-5678-90EF"
+
+        #expect(BoardTesterName.addingVendorSuffix(to: "BlueMonkey", vendorIdentifier: vendorIdentifier)
+            == "BlueMonkey7890")
+        #expect(BoardTesterName.addingVendorSuffix(to: "BlueMonkey7890", vendorIdentifier: vendorIdentifier)
+            == "BlueMonkey7890")
+        #expect(BoardTesterName.addingVendorSuffix(to: "BlueMonkey1234", vendorIdentifier: vendorIdentifier)
+            == "BlueMonkey7890")
+        #expect(BoardTesterName.addingVendorSuffix(to: "BlueMonkey", vendorIdentifier: nil) == "BlueMonkey")
+    }
+
     @Test func roadmapRequestUsesAppShortNameAndApiKeyQueryParameters() throws {
         let client = FeatureBoardClient(configuration: .init(
             appShortName: "StepDog",
