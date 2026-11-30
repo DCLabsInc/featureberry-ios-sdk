@@ -155,6 +155,7 @@ struct ChecklistMenuView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollView {
             VStack(spacing: 12) {
                 if let reward = test.reward {
                     RewardBanner(reward: reward, signedIn: isSignedIn)
@@ -162,7 +163,7 @@ struct ChecklistMenuView: View {
                     .onTapGesture { feedbackIsFocused = false }
                 }
 
-                List(test.checklist, id: \.key) { item in
+                ForEach(test.checklist, id: \.key) { item in
                     Button {
                         sessionManager.toggleChecklistItem(key: item.key)
                     } label: {
@@ -171,10 +172,13 @@ struct ChecklistMenuView: View {
                                 .foregroundStyle(.pink)
                             Text(item.label)
                                 .foregroundStyle(.primary)
+                            Spacer()
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal)
                 }
-                .scrollDismissesKeyboard(.interactively)
                 .simultaneousGesture(TapGesture().onEnded { feedbackIsFocused = false })
 
                 if isSignedIn {
@@ -257,6 +261,9 @@ struct ChecklistMenuView: View {
                 }
 
             }
+            .padding(.vertical)
+            }
+            .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
                 if test.showPassFailButtons {
