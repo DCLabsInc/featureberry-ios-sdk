@@ -182,6 +182,7 @@ import Testing
             codeword: "dark-mode", email: "tester@example.com", feedback: "The screen flickers")
         context.testRecordId = 42
         context.featureId = 7
+        context.featureTitle = "Dark mode"
         let restored = try JSONDecoder().decode(
             BoardRecordingContext.self, from: JSONEncoder().encode(context))
         let client = FeatureBerryClient(configuration: .init(apiKey: "sdk-key", baseURL: restored.baseURL))
@@ -191,6 +192,7 @@ import Testing
         #expect(restored.appShortName == "StepDog")
         #expect(restored.testRecordId == 42)
         #expect(restored.featureId == 7)
+        #expect(restored.featureTitle == "Dark mode")
         #expect(request.url?.path == "/api/sdk/v1/tests/results")
         #expect(json["testType"] as? String == "Feature")
         #expect(json["codeword"] as? String == "dark-mode")
@@ -203,8 +205,13 @@ import Testing
         let json = #"{"appShortName":"StepDog","baseURL":"https://portal.featureberry.com","codeword":"dark-mode","email":"","feedback":"draft"}"#
         let context = try JSONDecoder().decode(BoardRecordingContext.self, from: Data(json.utf8))
         #expect(context.featureId == nil)
+        #expect(context.featureTitle == nil)
         #expect(context.testRecordId == nil)
         #expect(context.feedback == "draft")
+        let fallback = FeatureBerryRoadmapFeature(pendingRecording: context)
+        #expect(fallback.title == "dark-mode")
+        #expect(fallback.codeword == "dark-mode")
+        #expect(fallback.boardTab == .testing)
     }
 
     @Test func testedFeaturesPersistAndAreScopedToTesterAndApp() throws {

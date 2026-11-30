@@ -15,6 +15,7 @@ struct BoardRecordingContext: Codable, Sendable {
     var feedback: String
     var testRecordId: Int? = nil
     var featureId: Int? = nil
+    var featureTitle: String? = nil
 
     var result: FeatureBerryTestResult {
         FeatureBerryTestResult(
@@ -56,6 +57,20 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
     public let codeword: String?
     public let hasVoted: Bool
     private let featureDetailURL: String?
+
+    init(pendingRecording context: BoardRecordingContext) {
+        id = context.featureId ?? -1
+        title = context.featureTitle ?? context.codeword
+        description = nil
+        status = nil
+        horizon = "Testing"
+        priority = nil
+        voteCount = 0
+        links = [:]
+        codeword = context.codeword
+        hasVoted = false
+        featureDetailURL = nil
+    }
 
     public var detailURL: String? {
         Self.link(in: links, matching: ["FeatureDetail", "featureDetail", "detail", "details"])

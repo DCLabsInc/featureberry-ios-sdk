@@ -86,6 +86,7 @@ private struct FeatureBoardView: View {
     let recordingContext: BoardRecordingContext?
     @Environment(\.dismiss) private var dismiss
     @State private var response: FeatureBerryRoadmapResponse?
+    @State private var recoveryFeature: FeatureBerryRoadmapFeature?
     @State private var selectedTab = FeatureBoardTab.open
     @State private var navigationPath: [Int] = []
     @State private var userIsTesting = FeatureBerry.userIsTesting
@@ -182,7 +183,8 @@ private struct FeatureBoardView: View {
             }
             .navigationBarBackButtonHidden()
             .navigationDestination(for: Int.self) { id in
-                if let feature = response?.features.first(where: { $0.id == id }) {
+                if let feature = (recoveryFeature?.id == id ? recoveryFeature : nil)
+                    ?? response?.features.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
                         feature: feature, appShortName: appShortName, apiKey: apiKey,
                         baseURL: baseURL, email: email, onRecordingStarted: { dismiss() },
@@ -204,11 +206,13 @@ private struct FeatureBoardView: View {
             await loadFeatures()
             let context = recordingContext ?? FeatureBerrySessionManager.shared.boardContext
             if let context, context.appShortName == appShortName, context.baseURL == baseURL,
-               FeatureBerrySessionManager.shared.boardAwaitingFeedback,
-               let feature = response?.features.first(where: { feature in
-                   if let id = context.featureId { return feature.id == id }
-                   return feature.codeword == context.codeword
-               }) {
+               FeatureBerrySessionManager.shared.boardAwaitingFeedback {
+                let feature = response?.features.first(where: { feature in
+                    let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard codeword == context.codeword else { return false }
+                    return context.featureId == nil || feature.id == context.featureId
+                }) ?? FeatureBerryRoadmapFeature(pendingRecording: context)
+                recoveryFeature = feature
                 selectedTab = .testing
                 navigationPath = [feature.id]
             }
@@ -394,7 +398,7 @@ private struct FeatureBoardDetail: View {
                 if let priority = feature.priority { LabeledContent("Priority", value: String(priority)) }
                 LabeledContent("Votes", value: String(feature.voteCount))
             }
-            if feature.boardTab == .testing {
+            if feature.boardTab == .testing || pendingRecording != nil {
                 Section("Feedback") {
                     TextField("Share your feedback", text: $feedback, axis: .vertical)
                         .lineLimit(4...8)
@@ -415,12 +419,19 @@ private struct FeatureBoardDetail: View {
                                 Text("No video captured").foregroundStyle(.secondary)
                             }
                         }
-                        if pendingRecording?.testRecordId == nil {
-                            Button("Remove video", role: .destructive) {
-                                Task { await sessionManager.cancelSession() }
+                        Button("Remove video", role: .destructive) {
+                            Task {
+                                let submitted = pendingRecording?.testRecordId != nil
+                                let testerEmail = pendingRecording?.email ?? email
+                                await sessionManager.cancelSession()
+                                if submitted {
+                                    onTested(codeword, testerEmail)
+                                    feedback = ""
+                                    message = "Your feedback was submitted without the video."
+                                }
                             }
-                            .disabled(isSubmitting)
                         }
+                        .disabled(isSubmitting)
                     } else {
                         Toggle("Add Video", isOn: Binding(
                             get: { addVideo },
@@ -491,6 +502,7 @@ private struct FeatureBoardDetail: View {
                 appShortName: appShortName, baseURL: baseURL, codeword: codeword,
                 email: email, feedback: feedback)
             context.featureId = feature.id
+            context.featureTitle = feature.title
             try await FeatureBerrySessionManager.shared.startBoardRecording(context: context, apiKey: apiKey)
             onRecordingStarted()
         } catch {
