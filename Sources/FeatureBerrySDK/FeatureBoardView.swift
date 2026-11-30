@@ -10,24 +10,27 @@ public struct FeatureBerryFeatureBoardButton: View {
     private let apiKey: String
     private let baseURL: URL
     private let title: String
+    private let initialTab: FeatureBerryFeatureBoardInitialTab
     @State private var isPresented = false
 
     public init(
         appShortName: String,
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
-        title: String = "Feature Board"
+        title: String = "Feature Board",
+        initialTab: FeatureBerryFeatureBoardInitialTab = .open
     ) {
         self.appShortName = appShortName
         self.apiKey = apiKey
         self.baseURL = baseURL
         self.title = title
+        self.initialTab = initialTab
     }
 
     public var body: some View {
         Button(title) { isPresented = true }
         .sheet(isPresented: $isPresented) {
-            FeatureBoardView(appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
+            FeatureBoardView(appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, initialTab: initialTab)
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
@@ -41,10 +44,12 @@ public enum FeatureBerryFeatureBoard {
         from presenter: UIViewController,
         appShortName: String,
         apiKey: String,
-        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        initialTab: FeatureBerryFeatureBoardInitialTab = .open
     ) {
         let controller = UIHostingController(
-            rootView: FeatureBoardView(appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
+            rootView: FeatureBoardView(
+                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, initialTab: initialTab))
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.large()]
@@ -87,7 +92,7 @@ private struct FeatureBoardView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var response: FeatureBerryRoadmapResponse?
     @State private var recoveryFeature: FeatureBerryRoadmapFeature?
-    @State private var selectedTab = FeatureBoardTab.open
+    @State private var selectedTab: FeatureBoardTab
     @State private var navigationPath: [Int] = []
     @State private var userIsTesting = FeatureBerry.userIsTesting
     @State private var isLoading = true
@@ -104,11 +109,15 @@ private struct FeatureBoardView: View {
     @State private var errorMessage: String?
     @State private var statusMessage: String?
 
-    init(appShortName: String, apiKey: String, baseURL: URL, recordingContext: BoardRecordingContext? = nil) {
+    init(
+        appShortName: String, apiKey: String, baseURL: URL,
+        initialTab: FeatureBerryFeatureBoardInitialTab = .open, recordingContext: BoardRecordingContext? = nil
+    ) {
         self.appShortName = appShortName
         self.apiKey = apiKey
         self.baseURL = baseURL
         self.recordingContext = recordingContext
+        _selectedTab = State(initialValue: initialTab.boardTab)
         _email = AppStorage(wrappedValue: "", "featureberry.email.\(appShortName)")
         _testerName = AppStorage(wrappedValue: "", "featureberry.testerName.\(appShortName)")
     }
@@ -187,6 +196,9 @@ private struct FeatureBoardView: View {
                 .refreshable { await loadFeatures() }
             }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                testingFooter
+            }
             .navigationBarBackButtonHidden()
             .navigationDestination(for: Int.self) { id in
                 if let feature = (recoveryFeature?.id == id ? recoveryFeature : nil)
@@ -205,10 +217,8 @@ private struct FeatureBoardView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            testingFooter
-        }
         .task {
+            userIsTesting = FeatureBerry.userIsTesting
             if testerName.isEmpty { testerName = BoardTesterName.generate() }
             loadReachedFeatures()
             await FeatureBerrySessionManager.shared.recoverBoardSession(
@@ -260,15 +270,7 @@ private struct FeatureBoardView: View {
 
     private var testingFooter: some View {
         HStack {
-            Text("Testing as")
-            Button {
-                testerName = BoardTesterName.generate(excluding: testerName)
-            } label: {
-                Text(testerName).underline()
-            }
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .accessibilityLabel("Tester name: \(testerName). Tap to change")
+            testerIdentity(selectedTab == .testing ? "Testing as" : "Viewing as")
             Spacer()
             Toggle("Testing", isOn: Binding(
                 get: { userIsTesting },
@@ -283,6 +285,20 @@ private struct FeatureBoardView: View {
         .background(Color.black.ignoresSafeArea(edges: .bottom))
     }
 
+    private func testerIdentity(_ prefix: String) -> some View {
+        HStack {
+            Text(prefix)
+            Button {
+                testerName = BoardTesterName.generate(excluding: testerName)
+            } label: {
+                Text(testerName).underline()
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .accessibilityLabel("Tester name: \(testerName). Tap to change")
+        }
+    }
+
     private var suggestionForm: some View {
         NavigationStack {
             Form {
@@ -293,6 +309,13 @@ private struct FeatureBoardView: View {
             }
             .navigationTitle("Suggest a Feature")
             .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                testerIdentity("Suggesting as")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(.white)
+                    .padding()
+                    .background(Color.black.ignoresSafeArea(edges: .bottom))
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") { isShowingSuggestion = false }

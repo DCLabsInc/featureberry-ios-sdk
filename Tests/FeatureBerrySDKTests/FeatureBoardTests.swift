@@ -3,6 +3,11 @@ import Testing
 @testable import FeatureBerrySDK
 
 @Suite struct FeatureBoardTests {
+    @Test func initialBoardTabMapsToRequestedTab() {
+        #expect(FeatureBerryFeatureBoardInitialTab.open.boardTab == .open)
+        #expect(FeatureBerryFeatureBoardInitialTab.testing.boardTab == .testing)
+    }
+
     @Test func reachedFeaturesCanBeChangedAndAreScopedToTesterAndApp() throws {
         let suiteName = "FeatureBoardTests.reached.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))

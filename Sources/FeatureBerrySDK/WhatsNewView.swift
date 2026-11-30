@@ -141,7 +141,10 @@ private struct WhatsNewView: View {
                 ShowcasedReviewsView(client: client, scene: scene, onClose: { dismiss() })
             }
         }
-        .onAppear(perform: onPresented)
+        .onAppear {
+            testingEnabled = FeatureBerry.userIsTesting
+            onPresented()
+        }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
             testingEnabled = FeatureBerry.userIsTesting
         }

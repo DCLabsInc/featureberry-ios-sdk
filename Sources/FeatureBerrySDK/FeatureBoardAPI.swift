@@ -7,6 +7,18 @@ enum FeatureBoardTab: CaseIterable {
     case open, testing, closed
 }
 
+/// The tab selected when the feature board is first presented.
+public enum FeatureBerryFeatureBoardInitialTab: Sendable {
+    case open, testing
+
+    var boardTab: FeatureBoardTab {
+        switch self {
+        case .open: .open
+        case .testing: .testing
+        }
+    }
+}
+
 enum BoardTesterName {
     static let adjectives = [
         "Amber", "Blue", "Bold", "Bright", "Brisk", "Calm", "Clever", "Coral",
