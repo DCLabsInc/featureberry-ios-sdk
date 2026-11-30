@@ -45,7 +45,7 @@ Other Info.plist privacy keys depend on which features you enable:
 
 The Feature Board is the primary use of this SDK. Add its button to any SwiftUI
 view, including a list row or toolbar. Tapping it presents a native sheet with the
-roadmap, voting, feature suggestions, and codeword-linked feature pages:
+roadmap, voting, feature suggestions, and native feature details:
 
 ```swift
 import FeatureBerrySDK
@@ -81,9 +81,17 @@ then submits votes to `/api/sdk/v1/feature-votes` with a feature codeword and em
 and suggestions to `/api/sdk/v1/feature-suggestions` with the app short name, email,
 feature name, and optional description. Both endpoints receive the public SDK key
 in the `X-Api-Key` header. The board stores the signed-in email per app and uses it
-to submit votes and suggestions. Sign in with Apple is available from the board
-footer and is also prompted when voting or submitting a suggestion without a saved
-email.
+to submit votes, suggestions, and testing feedback. Sign in with Apple is prompted
+when voting or submitting a suggestion without a saved email; feedback can also be
+submitted anonymously.
+
+The board separates Open, Testing, and Closed features. A Testing feature with a
+codeword accepts feedback, with an optional screen recording. Enabling Add Video
+asks for confirmation before recording; use the floating Stop button to finish
+and submit. The feedback is submitted to the test-results endpoint and the video
+is attached to the resulting test record. If the app crashes, reopen the board
+after relaunch to recover and submit the recording and crash log. The board footer
+shows the current tester and controls `FeatureBerry.userIsTesting`.
 
 ## Feature flags and testing mode
 
@@ -275,9 +283,9 @@ original feature-list and horizon behavior and has separate version tracking.
 Existing `try await FeatureBerry.CheckWhatsNew(...)` integrations should migrate
 to that method or remove their custom presentation and use the one-call flow.
 
-Using the Feature Board alone does **not** initialize a test session or start
-screen recording. Do not call `FeatureBerrySessionManager.configure(...)` or
-`startSession(presentingFrom:)` unless you also want to offer testing.
+The Feature Board only starts recording when the user explicitly enables Add Video
+and confirms. It does not require `FeatureBerrySessionManager.configure(...)` or
+`startSession(presentingFrom:)`.
 
 ## Optional: configure and start a test session
 

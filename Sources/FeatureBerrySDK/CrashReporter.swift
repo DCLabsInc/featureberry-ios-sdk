@@ -19,6 +19,7 @@ enum CrashReporter {
     private struct Marker: Codable {
         var videoFileName: String?
         var savedToPhotos: Bool
+        var board: BoardRecordingContext?
     }
 
     static let directory: URL = {
@@ -45,9 +46,9 @@ enum CrashReporter {
 
     // MARK: Session marker
 
-    static func beginSession(videoFileName: String?) {
+    static func beginSession(videoFileName: String?, board: BoardRecordingContext? = nil) {
         try? FileManager.default.removeItem(at: crashLogURL)
-        write(Marker(videoFileName: videoFileName, savedToPhotos: false))
+        write(Marker(videoFileName: videoFileName, savedToPhotos: false, board: board))
         install()
     }
 
@@ -83,6 +84,8 @@ enum CrashReporter {
     private static func readMarker() -> Marker? {
         (try? Data(contentsOf: markerURL)).flatMap { try? JSONDecoder().decode(Marker.self, from: $0) }
     }
+
+    static var boardContext: BoardRecordingContext? { readMarker()?.board }
 
     private static func write(_ marker: Marker) {
         if let data = try? JSONEncoder().encode(marker) { try? data.write(to: markerURL, options: .atomic) }

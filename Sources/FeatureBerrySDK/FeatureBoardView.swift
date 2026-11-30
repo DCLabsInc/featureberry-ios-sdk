@@ -1,8 +1,7 @@
-#if canImport(SwiftUI) && canImport(UIKit) && canImport(AuthenticationServices) && canImport(WebKit)
+#if canImport(SwiftUI) && canImport(UIKit) && canImport(AuthenticationServices) && canImport(ReplayKit)
 import AuthenticationServices
 import SwiftUI
 import UIKit
-import WebKit
 
 /// A button that presents the FeatureBerry roadmap as a native sheet.
 @MainActor
@@ -57,11 +56,6 @@ public enum FeatureBerryFeatureBoard {
 
 @MainActor
 private struct FeatureBoardView: View {
-    private enum BoardTab: Hashable {
-        case open
-        case closed
-    }
-
     private enum PendingAction {
         case vote(String)
         case suggest(String, String)
@@ -72,8 +66,9 @@ private struct FeatureBoardView: View {
     let baseURL: URL
     @Environment(\.dismiss) private var dismiss
     @State private var response: FeatureBerryRoadmapResponse?
-    @State private var selectedTab = BoardTab.open
-    @State private var navigationPath: [URL] = []
+    @State private var selectedTab = FeatureBoardTab.open
+    @State private var navigationPath: [Int] = []
+    @State private var userIsTesting = FeatureBerry.userIsTesting
     @State private var isLoading = true
     @State private var isShowingSuggestion = false
     @State private var isShowingSignIn = false
@@ -98,7 +93,7 @@ private struct FeatureBoardView: View {
     }
 
     private var features: [FeatureBerryRoadmapFeature] {
-        response?.features.filter { isClosed($0) == (selectedTab == .closed) } ?? []
+        response?.features.filter { $0.boardTab == selectedTab } ?? []
     }
 
     var body: some View {
@@ -131,8 +126,9 @@ private struct FeatureBoardView: View {
             .padding(.horizontal)
 
             Picker("Feature status", selection: $selectedTab) {
-                Text("Open (\(count(closed: false)))").tag(BoardTab.open)
-                Text("Closed (\(count(closed: true)))").tag(BoardTab.closed)
+                Text("Open (\(count(.open)))").tag(FeatureBoardTab.open)
+                Text("Testing (\(count(.testing)))").tag(FeatureBoardTab.testing)
+                Text("Closed (\(count(.closed)))").tag(FeatureBoardTab.closed)
             }
             .pickerStyle(.segmented)
             .padding()
@@ -151,10 +147,9 @@ private struct FeatureBoardView: View {
                 List(features) { feature in
                     FeatureBoardRow(
                         feature: feature,
-                        detailURL: featureWebURL(feature),
                         hasVoted: feature.hasVoted || votedCodewords.contains(feature.codeword ?? ""),
                         onVote: { vote(feature) },
-                        onOpen: { url in navigationPath.append(url) })
+                        onOpen: { navigationPath.append(feature.id) })
                     .listRowSeparator(.visible)
                 }
                 .listStyle(.plain)
@@ -162,11 +157,25 @@ private struct FeatureBoardView: View {
             }
             }
             .navigationBarBackButtonHidden()
+            .navigationDestination(for: Int.self) { id in
+                if let feature = response?.features.first(where: { $0.id == id }) {
+                    FeatureBoardDetail(
+                        feature: feature, appShortName: appShortName, apiKey: apiKey,
+                        baseURL: baseURL, email: email, onRecordingStarted: { dismiss() })
+                }
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            signInFooter
+            testingFooter
         }
-        .task { await loadFeatures() }
+        .task {
+            FeatureBerrySessionManager.shared.recoverBoardSession(
+                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
+            await loadFeatures()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
+            userIsTesting = FeatureBerry.userIsTesting
+        }
         .sheet(isPresented: $isShowingSuggestion) {
             suggestionForm
                 .presentationDetents([.medium, .large])
@@ -181,10 +190,6 @@ private struct FeatureBoardView: View {
             .presentationDetents([.medium])
             .presentationDragIndicator(.visible)
         }
-        .navigationDestination(for: URL.self) { url in
-            FeatureBoardWebView(url: url)
-                .ignoresSafeArea(edges: .bottom)
-        }
         .alert("Feature Board", isPresented: Binding(
             get: { errorMessage != nil || statusMessage != nil },
             set: { if !$0 { errorMessage = nil; statusMessage = nil } })) {
@@ -194,57 +199,17 @@ private struct FeatureBoardView: View {
             }
     }
 
-    private var signInFooter: some View {
-        HStack {
-            if email.isEmpty {
-                SignInWithAppleButton(.signIn) { request in
-                    request.requestedScopes = [.email]
-                } onCompletion: { result in
-                    switch result {
-                    case let .success(authorization):
-                        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
-                              let authorizedEmail = AppleSignInEmail.resolve(
-                                credentialEmail: credential.email,
-                                identityToken: credential.identityToken)
-                        else {
-                            errorMessage = "Apple did not provide an email address. Try signing in again."
-                            return
-                        }
-                        email = authorizedEmail
-                        Task {
-                            if pendingAction == nil {
-                                await loadFeatures()
-                            } else {
-                                await performPendingAction()
-                            }
-                        }
-                    case let .failure(error):
-                        errorMessage = error.localizedDescription
-                    }
-                }
-                .signInWithAppleButtonStyle(.black)
-                .frame(height: 50)
-            } else {
-                Button {
-                    guard let loginURL = URL(string: "https://featureberry.com/Login") else { return }
-                    navigationPath.append(loginURL)
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "apple.logo")
-                        Text(email)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(Color.black, in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Signed in as \(email). Open 🍓FeatureBerry login")
-            }
+    private var testingFooter: some View {
+        Toggle(isOn: Binding(
+            get: { userIsTesting },
+            set: { userIsTesting = $0; FeatureBerry.userIsTesting = $0 }
+        )) {
+            Text("Testing as \(email.isEmpty ? "Anonymous" : email)")
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
+        .foregroundStyle(.white)
+        .tint(.pink)
         .padding(.horizontal)
         .padding(.vertical, 10)
         .background(Color.black.ignoresSafeArea(edges: .bottom))
@@ -272,32 +237,8 @@ private struct FeatureBoardView: View {
         }
     }
 
-    private func count(closed: Bool) -> Int {
-        response?.features.filter { isClosed($0) == closed }.count ?? 0
-    }
-
-    private func isClosed(_ feature: FeatureBerryRoadmapFeature) -> Bool {
-        feature.isClosed
-    }
-
-    private func webURL(_ rawValue: String?) -> URL? {
-        guard let rawValue, let url = URL(string: rawValue, relativeTo: baseURL)?.absoluteURL,
-              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              url.host?.isEmpty == false
-        else { return nil }
-        return url
-    }
-
-    private func featureWebURL(_ feature: FeatureBerryRoadmapFeature) -> URL? {
-        guard let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !codeword.isEmpty
-        else { return webURL(feature.detailURL) }
-        var allowedCharacters = CharacterSet.urlPathAllowed
-        allowedCharacters.remove(charactersIn: "/?#%")
-        guard let pathComponent = codeword.addingPercentEncoding(withAllowedCharacters: allowedCharacters) else {
-            return nil
-        }
-        return URL(string: "https://featureberry.com/f/\(pathComponent)")
+    private func count(_ tab: FeatureBoardTab) -> Int {
+        response?.features.filter { $0.boardTab == tab }.count ?? 0
     }
 
     private func loadFeatures() async {
@@ -366,12 +307,117 @@ private struct FeatureBoardView: View {
 }
 
 @MainActor
+private struct FeatureBoardDetail: View {
+    let feature: FeatureBerryRoadmapFeature
+    let appShortName: String
+    let apiKey: String
+    let baseURL: URL
+    let email: String
+    let onRecordingStarted: () -> Void
+
+    @State private var feedback = ""
+    @State private var addVideo = false
+    @State private var showRecordingConfirmation = false
+    @State private var isSubmitting = false
+    @State private var message: String?
+
+    private var codeword: String {
+        feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private var result: FeatureBerryTestResult {
+        FeatureBerryTestResult(
+            testType: .feature, codeword: codeword, testerEmail: email,
+            outcome: nil, feedback: feedback, checkedItems: [])
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if let description = feature.description, !description.isEmpty {
+                    Text(description)
+                }
+                if let status = feature.status { LabeledContent("Status", value: status) }
+                if let horizon = feature.horizon { LabeledContent("Horizon", value: horizon) }
+                if let priority = feature.priority { LabeledContent("Priority", value: String(priority)) }
+                LabeledContent("Votes", value: String(feature.voteCount))
+            }
+            if feature.boardTab == .testing {
+                Section("Feedback") {
+                    TextField("Share your feedback", text: $feedback, axis: .vertical)
+                        .lineLimit(4...8)
+                    Toggle("Add Video", isOn: Binding(
+                        get: { addVideo },
+                        set: { value in
+                            addVideo = value
+                            if value { showRecordingConfirmation = true }
+                        }))
+                    .disabled(codeword.isEmpty || isSubmitting)
+                    if codeword.isEmpty {
+                        Text("Feedback is unavailable for this feature.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Submit feedback") { Task { await submitFeedback() } }
+                        .disabled(codeword.isEmpty || isSubmitting)
+                }
+            }
+        }
+        .navigationTitle(feature.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Record your session?", isPresented: $showRecordingConfirmation) {
+            Button("Cancel", role: .cancel) { addVideo = false }
+            Button("Start recording") { Task { await startRecording() } }
+        } message: {
+            Text("We will record your session. Please reproduce the bug, even if it crashes the app, then press Stop at the top of the screen when you are done.")
+        }
+        .alert("Feature Board", isPresented: Binding(
+            get: { message != nil }, set: { if !$0 { message = nil } }
+        )) {
+            Button("OK") { message = nil }
+        } message: {
+            Text(message ?? "")
+        }
+    }
+
+    private func submitFeedback() async {
+        guard !isSubmitting, !codeword.isEmpty else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+        do {
+            let client = FeatureBerryClient(configuration: .init(apiKey: apiKey, baseURL: baseURL))
+            let telemetry = await FeatureBerryDeviceTelemetry.collect()
+            try await client.submitTestResult(result, telemetry: telemetry)
+            feedback = ""
+            message = "Thanks for your feedback!"
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func startRecording() async {
+        guard !isSubmitting, !codeword.isEmpty else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+        do {
+            let context = BoardRecordingContext(
+                appShortName: appShortName, baseURL: baseURL, codeword: codeword,
+                email: email, feedback: feedback)
+            try await FeatureBerrySessionManager.shared.startBoardRecording(context: context, apiKey: apiKey)
+            onRecordingStarted()
+        } catch {
+            addVideo = false
+            message = RecordingStartFailureMessage.message(for: error)
+        }
+    }
+}
+
+@MainActor
 private struct FeatureBoardRow: View {
     let feature: FeatureBerryRoadmapFeature
-    let detailURL: URL?
     let hasVoted: Bool
     let onVote: () -> Void
-    let onOpen: (URL) -> Void
+    let onOpen: () -> Void
 
     var body: some View {
         HStack(spacing: 14) {
@@ -394,14 +440,8 @@ private struct FeatureBoardRow: View {
                     ? "You voted for \(feature.title), \(feature.voteCount) votes"
                     : "Vote for \(feature.title), \(feature.voteCount) votes")
 
-            Group {
-                if let detailURL {
-                    Button { onOpen(detailURL) } label: { rowContent }
-                        .buttonStyle(.plain)
-                } else {
-                    rowContent
-                }
-            }
+            Button(action: onOpen) { rowContent }
+                .buttonStyle(.plain)
         }
         .padding(.vertical, 8)
     }
@@ -414,10 +454,8 @@ private struct FeatureBoardRow: View {
                     .lineLimit(2)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
-                if detailURL != nil {
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(.secondary)
-                }
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(.secondary)
             }
             if let description = feature.description, !description.isEmpty {
                 Text(description)
@@ -498,16 +536,4 @@ private struct FeatureBoardSignIn: View {
     }
 }
 
-private struct FeatureBoardWebView: UIViewRepresentable {
-    let url: URL
-
-    func makeUIView(context: Context) -> WKWebView {
-        WKWebView()
-    }
-
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        guard webView.url != url else { return }
-        webView.load(URLRequest(url: url))
-    }
-}
 #endif

@@ -32,6 +32,23 @@ private struct FloatingClipboardButton: View {
     }
 }
 
+private struct FloatingStopButton: View {
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            Label("Stop", systemImage: "stop.fill")
+                .font(.subheadline.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 40)
+                .background(.red, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stop recording")
+    }
+}
+
 /// A window that only intercepts touches that land on its button.
 final class PassthroughWindow: UIWindow {
     // Becomes key while the menu is up so Sign in with Apple gets a valid presentation anchor.
@@ -47,8 +64,12 @@ final class PassthroughWindow: UIWindow {
 final class FloatingOverlay {
     private var window: PassthroughWindow?
     private let onTap: () -> Void
+    private let showsStop: Bool
 
-    init(onTap: @escaping () -> Void) { self.onTap = onTap }
+    init(showsStop: Bool = false, onTap: @escaping () -> Void) {
+        self.showsStop = showsStop
+        self.onTap = onTap
+    }
 
     func show(in scene: UIWindowScene) {
         guard window == nil else { return }
@@ -60,7 +81,13 @@ final class FloatingOverlay {
         root.view.backgroundColor = .clear
         window.rootViewController = root
 
-        let host = UIHostingController(rootView: FloatingClipboardButton(onTap: onTap))
+        let host = UIHostingController(rootView: Group {
+            if showsStop {
+                FloatingStopButton(onTap: onTap)
+            } else {
+                FloatingClipboardButton(onTap: onTap)
+            }
+        })
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
         root.addChild(host)
@@ -70,7 +97,7 @@ final class FloatingOverlay {
         NSLayoutConstraint.activate([
             host.view.centerXAnchor.constraint(equalTo: root.view.centerXAnchor),
             host.view.topAnchor.constraint(equalTo: root.view.safeAreaLayoutGuide.topAnchor, constant: 4),
-            host.view.widthAnchor.constraint(equalToConstant: size),
+            host.view.widthAnchor.constraint(equalToConstant: showsStop ? 90 : size),
             host.view.heightAnchor.constraint(equalToConstant: size)
         ])
         window.isHidden = false
