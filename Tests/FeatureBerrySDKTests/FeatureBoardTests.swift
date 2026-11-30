@@ -162,6 +162,39 @@ import Testing
         let feature = try JSONDecoder().decode(FeatureBerryRoadmapFeature.self, from: Data(json.utf8))
         #expect(feature.horizon == expected)
         #expect(feature.isClosed == (value == 3))
+        #expect(feature.boardTab == (value == 4 ? .testing : value == 3 ? .closed : .open))
+    }
+
+    @Test(arguments: [
+        (#"{"id":1,"title":"Feature","status":"Done","horizon":"Testing"}"#, FeatureBoardTab.testing),
+        (#"{"id":1,"title":"Feature","status":"Done"}"#, FeatureBoardTab.closed),
+        (#"{"id":1,"title":"Feature","status":"Backlog"}"#, FeatureBoardTab.open),
+        (#"{"id":1,"title":"Feature","horizon":" testing "}"#, FeatureBoardTab.testing)
+    ])
+    func boardTabsClassifyFeatures(json: String, expected: FeatureBoardTab) throws {
+        let feature = try JSONDecoder().decode(FeatureBerryRoadmapFeature.self, from: Data(json.utf8))
+        #expect(feature.boardTab == expected)
+    }
+
+    @Test func boardRecordingContextRestoresFeatureFeedback() throws {
+        var context = BoardRecordingContext(
+            appShortName: "StepDog", baseURL: URL(string: "https://portal.featureberry.com")!,
+            codeword: "dark-mode", email: "tester@example.com", feedback: "The screen flickers")
+        context.testRecordId = 42
+        let restored = try JSONDecoder().decode(
+            BoardRecordingContext.self, from: JSONEncoder().encode(context))
+        let client = FeatureBerryClient(configuration: .init(apiKey: "sdk-key", baseURL: restored.baseURL))
+        let request = try client.makeResultRequest(restored.result)
+        let body = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(restored.appShortName == "StepDog")
+        #expect(restored.testRecordId == 42)
+        #expect(request.url?.path == "/api/sdk/v1/tests/results")
+        #expect(json["testType"] as? String == "Feature")
+        #expect(json["codeword"] as? String == "dark-mode")
+        #expect(json["testerEmail"] as? String == "tester@example.com")
+        #expect(json["feedback"] as? String == "The screen flickers")
+        #expect((json["checkedItems"] as? [String]) == [])
     }
 
     @Test func roadmapRejectsUnknownNumericStatus() {

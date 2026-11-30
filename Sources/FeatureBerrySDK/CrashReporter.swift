@@ -7,7 +7,7 @@ import UIKit
 /// Details of a session that ended in a crash, recovered on the next launch.
 struct CrashRecovery: Sendable {
     let videoURL: URL?
-    let crashLogURL: URL
+    let crashLogURL: URL?
     var savedToPhotos: Bool
 }
 
@@ -19,6 +19,7 @@ enum CrashReporter {
     private struct Marker: Codable {
         var videoFileName: String?
         var savedToPhotos: Bool
+        var board: BoardRecordingContext?
     }
 
     static let directory: URL = {
@@ -45,15 +46,21 @@ enum CrashReporter {
 
     // MARK: Session marker
 
-    static func beginSession(videoFileName: String?) {
+    static func beginSession(videoFileName: String?, board: BoardRecordingContext? = nil) {
         try? FileManager.default.removeItem(at: crashLogURL)
-        write(Marker(videoFileName: videoFileName, savedToPhotos: false))
+        write(Marker(videoFileName: videoFileName, savedToPhotos: false, board: board))
         install()
     }
 
     static func markSavedToPhotos() {
         guard var marker = readMarker() else { return }
         marker.savedToPhotos = true
+        write(marker)
+    }
+
+    static func updateBoardContext(_ context: BoardRecordingContext) {
+        guard var marker = readMarker(), marker.board != nil else { return }
+        marker.board = context
         write(marker)
     }
 
@@ -71,6 +78,7 @@ enum CrashReporter {
             try? FileManager.default.removeItem(at: crashLogURL)
             return nil
         }
+
         guard FileManager.default.fileExists(atPath: crashLogURL.path) else {
             endSession()
             return nil
@@ -80,9 +88,19 @@ enum CrashReporter {
         return CrashRecovery(videoURL: video, crashLogURL: crashLogURL, savedToPhotos: marker.savedToPhotos)
     }
 
+    static func recoverBoardSession() -> CrashRecovery? {
+        guard let marker = readMarker(), marker.board != nil else { return nil }
+        var video = marker.videoFileName.map(videoURL(fileName:))
+        if let url = video, RecordingLimits.fileSize(at: url) == 0 { video = nil }
+        let log = FileManager.default.fileExists(atPath: crashLogURL.path) ? crashLogURL : nil
+        return CrashRecovery(videoURL: video, crashLogURL: log, savedToPhotos: marker.savedToPhotos)
+    }
+
     private static func readMarker() -> Marker? {
         (try? Data(contentsOf: markerURL)).flatMap { try? JSONDecoder().decode(Marker.self, from: $0) }
     }
+
+    static var boardContext: BoardRecordingContext? { readMarker()?.board }
 
     private static func write(_ marker: Marker) {
         if let data = try? JSONEncoder().encode(marker) { try? data.write(to: markerURL, options: .atomic) }

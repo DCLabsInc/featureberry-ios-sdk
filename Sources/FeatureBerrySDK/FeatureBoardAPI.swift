@@ -3,6 +3,25 @@ import Foundation
 import FoundationNetworking
 #endif
 
+enum FeatureBoardTab: CaseIterable {
+    case open, testing, closed
+}
+
+struct BoardRecordingContext: Codable, Sendable {
+    let appShortName: String
+    let baseURL: URL
+    let codeword: String
+    let email: String
+    let feedback: String
+    var testRecordId: Int? = nil
+
+    var result: FeatureBerryTestResult {
+        FeatureBerryTestResult(
+            testType: .feature, codeword: codeword, testerEmail: email,
+            outcome: nil, feedback: feedback, checkedItems: [])
+    }
+}
+
 public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
     public let id: Int
     public let title: String
@@ -80,6 +99,13 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
             let value = $0.lowercased()
             return value == "done" || value.contains("closed") || value.contains("shipped")
         }
+    }
+
+    var boardTab: FeatureBoardTab {
+        if horizon?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "testing" {
+            return .testing
+        }
+        return isClosed ? .closed : .open
     }
 
     fileprivate static func link(in links: [String: String], matching names: [String]) -> String? {
