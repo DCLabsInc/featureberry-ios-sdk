@@ -116,13 +116,6 @@ private struct WhatsNewView: View {
                             }
                             .tint(.pink)
                     }
-                    #if canImport(ReplayKit)
-                    if testingEnabled,
-                       let codeword = release.codeword,
-                       FeatureBerrySessionManager.shared.isConfiguredForRelease(codeword: codeword) {
-                        FeatureBerrySessionButton(title: "Perform test session")
-                    }
-                    #endif
                     Button("Continue") { showReviews = true }
                         .buttonStyle(.borderedProminent)
                         .tint(.pink)

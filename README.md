@@ -88,8 +88,11 @@ submitted anonymously.
 The board separates Open, Testing, and Closed features. A Testing feature with a
 codeword accepts feedback, with an optional screen recording. Enabling Add Video
 asks for confirmation before recording; use the floating Stop button to finish
-and submit. The feedback is submitted to the test-results endpoint and the video
-is attached to the resulting test record. If the app closes or crashes before
+and return to the feature detail. The attached video's duration is shown there;
+add feedback and submit it with the video. Successfully submitted features are
+marked with a tick in the Testing list on this device for the current tester.
+The feedback is submitted to the test-results endpoint and the video is attached
+to the resulting test record. If the app closes or crashes before
 submission completes, reopen the same board after relaunch to recover the pending
 recording and, after a crash, its crash log. Pending board recordings must be
 resolved before starting another test session. The board footer shows the current
@@ -238,9 +241,7 @@ After configuring feature flags, call `FeatureBerry.CheckWhatsNew(releaseCodewor
 on the main actor. The SDK fetches the published release and presents its shipped
 and testing features, including a testing-mode toggle. Continue opens showcased
 reviews and offers an App Store review request; Apple decides whether to show the
-review prompt. If the session manager was separately configured for this release,
-the sheet also offers a test-session button. No test session or screen recording
-starts automatically.
+review prompt. No test session or screen recording starts automatically.
 
 **UIKit:** Call from a view controller after it is visible:
 

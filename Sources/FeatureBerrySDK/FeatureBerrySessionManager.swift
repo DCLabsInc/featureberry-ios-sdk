@@ -1,5 +1,6 @@
 #if canImport(UIKit) && canImport(ReplayKit)
 import Combine
+import AVFoundation
 import Photos
 import ReplayKit
 import SwiftUI
@@ -53,7 +54,10 @@ public final class FeatureBerrySessionManager: ObservableObject {
     private var limitTask: Task<Void, Never>?
     private var crashRecovery: CrashRecovery?
     private var launchObserver: NSObjectProtocol?
-    private var boardContext: BoardRecordingContext?
+    @Published private(set) var boardContext: BoardRecordingContext?
+    @Published private(set) var boardVideoDuration: String?
+    @Published private(set) var boardAwaitingFeedback = false
+    private var boardNeedsPresentation = false
     private var boardClient: FeatureBerryClient?
     private var boardSubmitting = false
     public init() {}
@@ -206,7 +210,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
 
     // MARK: Session start
 
-    func recoverBoardSession(appShortName: String, apiKey: String, baseURL: URL) {
+    func recoverBoardSession(appShortName: String, apiKey: String, baseURL: URL) async {
         guard !isActive, let context = CrashReporter.boardContext,
               context.appShortName == appShortName, context.baseURL == baseURL,
               let recovery = CrashReporter.recoverBoardSession() else { return }
@@ -215,20 +219,9 @@ public final class FeatureBerrySessionManager: ObservableObject {
         crashRecovery = recovery
         pendingVideoURL = recovery.videoURL
         awaitingFeedback = true
+        boardAwaitingFeedback = true
         isActive = true
-        Task { @MainActor in
-            guard let scene = await Self.readyScene(preferred: nil) else {
-                self.isActive = false
-                self.boardContext = nil
-                self.boardClient = nil
-                self.crashRecovery = nil
-                self.pendingVideoURL = nil
-                self.awaitingFeedback = false
-                return
-            }
-            showBoardOverlay(in: scene)
-            await submitBoardRecording()
-        }
+        await updateBoardVideoDuration()
     }
 
     func startBoardRecording(
@@ -252,6 +245,9 @@ public final class FeatureBerrySessionManager: ObservableObject {
         boardContext = context
         boardClient = FeatureBerryClient(configuration: .init(apiKey: apiKey, baseURL: context.baseURL))
         awaitingFeedback = false
+        boardAwaitingFeedback = false
+        boardNeedsPresentation = false
+        boardVideoDuration = nil
         pendingVideoURL = nil
         CrashReporter.beginSession(videoFileName: recorder.currentVideoFileName, board: context)
         recorder.onStreamError = { [weak self] _ in
@@ -274,60 +270,79 @@ public final class FeatureBerrySessionManager: ObservableObject {
     }
 
     private func stopBoardRecording() async {
-        guard isActive, boardContext != nil, !boardSubmitting else { return }
+        guard isActive, boardContext != nil, !boardSubmitting, !awaitingFeedback else { return }
         boardSubmitting = true
         limitTask?.cancel()
-        if !awaitingFeedback {
-            awaitingFeedback = true
-            TouchIndicator.shared.stop()
-            pendingVideoURL = await stopRecording()
-        }
+        awaitingFeedback = true
+        TouchIndicator.shared.stop()
+        let scene = overlay?.presenter?.view.window?.windowScene
+        pendingVideoURL = await stopRecording()
+        await updateBoardVideoDuration()
+        boardAwaitingFeedback = true
+        boardNeedsPresentation = true
+        overlay?.hide()
+        overlay = nil
         boardSubmitting = false
-        await submitBoardRecording()
+        await presentBoardFeedback(in: scene)
     }
 
-    private func submitBoardRecording() async {
-        guard isActive, !boardSubmitting, var context = boardContext, let client = boardClient else { return }
+    private func updateBoardVideoDuration() async {
+        guard let video = pendingVideoURL else {
+            boardVideoDuration = nil
+            return
+        }
+        let duration = (try? await AVURLAsset(url: video).load(.duration))?.seconds ?? 0
+        boardVideoDuration = RecordingLimits.formattedDuration(duration)
+    }
+
+    private func presentBoardFeedback(in scene: UIWindowScene?) async {
+        guard let scene, scene.activationState == .foregroundActive else { return }
+        for attempt in 0...Self.readinessRetryLimit {
+            guard boardNeedsPresentation, let context = boardContext, let client = boardClient else { return }
+            if FeatureBerryFeatureBoard.presentRecordingFeedback(
+                in: scene, context: context, apiKey: client.configuration.apiKey) {
+                boardNeedsPresentation = false
+                return
+            }
+            if attempt < Self.readinessRetryLimit { try? await Task.sleep(for: Self.readinessRetryDelay) }
+        }
+    }
+
+    func submitBoardRecording(feedback: String) async throws {
+        guard isActive, awaitingFeedback, !boardSubmitting, var context = boardContext, let client = boardClient else {
+            throw BoardRecordingError.sessionInProgress
+        }
         boardSubmitting = true
         defer { boardSubmitting = false }
+        if context.testRecordId == nil {
+            context.feedback = feedback
+            boardContext = context
+            CrashReporter.updateBoardContext(context)
+        }
         let size = pendingVideoURL.map(RecordingLimits.fileSize(at:)) ?? 0
         let tooLarge = RecordingLimits.exceedsUploadLimit(fileSize: size)
-        do {
-            if context.testRecordId == nil {
-                let telemetry = await FeatureBerryDeviceTelemetry.collect()
-                let data = try await client.send(request: client.makeResultRequest(context.result, telemetry: telemetry))
-                context.testRecordId = try JSONDecoder().decode(FeatureBerryClient.TestResultResponse.self, from: data).testRecordId
-                boardContext = context
-                CrashReporter.updateBoardContext(context)
-            }
-            guard let recordId = context.testRecordId else { return }
-            if let video = pendingVideoURL, !tooLarge {
-                let endpoint = try client.makeVideoRequestURL(testRecordId: recordId)
-                try await SessionUploader(apiKey: client.configuration.apiKey, endpoint: endpoint).upload(videoURL: video)
-            }
-            if let crashLog = crashRecovery?.crashLogURL,
-               let endpoint = try? client.makeRequest(method: "POST", path: "/tests/\(recordId)/crash-log").url {
-                try? await SessionUploader(apiKey: client.configuration.apiKey, endpoint: endpoint)
-                    .upload(fileURL: crashLog, field: "crashLog", mimeType: "text/plain")
-            }
-            var saved = crashRecovery?.savedToPhotos ?? false
-            if !saved, let video = pendingVideoURL { saved = await saveToCameraRoll(video) }
-            let scene = overlay?.presenter?.view.window?.windowScene
-            await finishSession()
-            if tooLarge { presentOversizeAlert(in: scene, savedToPhotos: saved, bytes: size) }
-        } catch {
-            guard let presenter = overlay?.presenter else { return }
-            let alert = UIAlertController(
-                title: "Couldn't submit feedback",
-                message: "\(error.localizedDescription)\n\nTap Stop to retry.",
-                preferredStyle: .alert)
-            Self.stylePopup(alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
-                self?.overlay?.restoreKey()
-            })
-            overlay?.makeKey()
-            Self.topMost(from: presenter).present(alert, animated: true)
+        if context.testRecordId == nil {
+            let telemetry = await FeatureBerryDeviceTelemetry.collect()
+            let data = try await client.send(request: client.makeResultRequest(context.result, telemetry: telemetry))
+            context.testRecordId = try JSONDecoder().decode(FeatureBerryClient.TestResultResponse.self, from: data).testRecordId
+            boardContext = context
+            CrashReporter.updateBoardContext(context)
         }
+        guard let recordId = context.testRecordId else { return }
+        if let video = pendingVideoURL, !tooLarge {
+            let endpoint = try client.makeVideoRequestURL(testRecordId: recordId)
+            try await SessionUploader(apiKey: client.configuration.apiKey, endpoint: endpoint).upload(videoURL: video)
+        }
+        if let crashLog = crashRecovery?.crashLogURL,
+           let endpoint = try? client.makeRequest(method: "POST", path: "/tests/\(recordId)/crash-log").url {
+            try? await SessionUploader(apiKey: client.configuration.apiKey, endpoint: endpoint)
+                .upload(fileURL: crashLog, field: "crashLog", mimeType: "text/plain")
+        }
+        var saved = crashRecovery?.savedToPhotos ?? false
+        if !saved, let video = pendingVideoURL { saved = await saveToCameraRoll(video) }
+        let scene = Self.activeScene()
+        await finishSession()
+        if tooLarge { presentOversizeAlert(in: scene, savedToPhotos: saved, bytes: size) }
     }
 
     @MainActor
@@ -540,7 +555,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
         backgroundObserver = center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.handleInterruption() }
         }
-        foregroundObserver = center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+        foregroundObserver = center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.handleForeground() }
         }
     }
@@ -555,15 +570,9 @@ public final class FeatureBerrySessionManager: ObservableObject {
         guard isActive, !isCancelling else { return }
         if boardContext != nil {
             guard !awaitingFeedback, !boardSubmitting else { return }
-            boardSubmitting = true
-            awaitingFeedback = true
-            limitTask?.cancel()
-            TouchIndicator.shared.stop()
             let taskID = UIApplication.shared.beginBackgroundTask(withName: "FeatureBerry.finalize")
-            pendingVideoURL = await stopRecording()
+            await stopBoardRecording()
             if taskID != .invalid { UIApplication.shared.endBackgroundTask(taskID) }
-            boardSubmitting = false
-            if Self.activeScene() != nil { await submitBoardRecording() }
             return
         }
         if !awaitingFeedback {
@@ -592,7 +601,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
         guard isActive, !isCancelling, awaitingFeedback else { return }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["com.featureberry.sdk.paused"])
         if boardContext != nil {
-            Task { @MainActor in await submitBoardRecording() }
+            Task { @MainActor in await presentBoardFeedback(in: Self.activeScene()) }
             return
         }
         presentMenu()
@@ -667,6 +676,9 @@ public final class FeatureBerrySessionManager: ObservableObject {
         currentTest = nil
         boardContext = nil
         boardClient = nil
+        boardVideoDuration = nil
+        boardAwaitingFeedback = false
+        boardNeedsPresentation = false
         isActive = false
     }
 

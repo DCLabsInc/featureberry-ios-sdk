@@ -12,13 +12,35 @@ struct BoardRecordingContext: Codable, Sendable {
     let baseURL: URL
     let codeword: String
     let email: String
-    let feedback: String
+    var feedback: String
     var testRecordId: Int? = nil
+    var featureId: Int? = nil
 
     var result: FeatureBerryTestResult {
         FeatureBerryTestResult(
             testType: .feature, codeword: codeword, testerEmail: email,
             outcome: nil, feedback: feedback, checkedItems: [])
+    }
+}
+
+struct TestedFeatures {
+    let appShortName: String
+    let baseURL: URL
+    let email: String
+    var defaults: UserDefaults = .standard
+
+    private var key: String {
+        let scope = [appShortName, baseURL.absoluteString, email]
+        let encoded = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? ""
+        return "featureberry.testedFeatures.\(encoded)"
+    }
+
+    var codewords: Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
+
+    func markTested(_ codeword: String) {
+        var values = codewords
+        values.insert(codeword)
+        defaults.set(Array(values), forKey: key)
     }
 }
 

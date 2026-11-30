@@ -52,6 +52,25 @@ public enum FeatureBerryFeatureBoard {
         }
         presenter.present(controller, animated: true)
     }
+
+    static func presentRecordingFeedback(
+        in scene: UIWindowScene, context: BoardRecordingContext, apiKey: String
+    ) -> Bool {
+        guard let window = scene.windows.first(where: { $0.isKeyWindow && !($0 is PassthroughWindow) }),
+              var presenter = window.rootViewController else { return false }
+        while let presented = presenter.presentedViewController { presenter = presented }
+        guard !presenter.isBeingDismissed, !presenter.isBeingPresented else { return false }
+        let controller = UIHostingController(rootView: FeatureBoardView(
+            appShortName: context.appShortName, apiKey: apiKey, baseURL: context.baseURL,
+            recordingContext: context))
+        controller.modalPresentationStyle = .pageSheet
+        if let sheet = controller.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+        }
+        presenter.present(controller, animated: true)
+        return true
+    }
 }
 
 @MainActor
@@ -64,6 +83,7 @@ private struct FeatureBoardView: View {
     let appShortName: String
     let apiKey: String
     let baseURL: URL
+    let recordingContext: BoardRecordingContext?
     @Environment(\.dismiss) private var dismiss
     @State private var response: FeatureBerryRoadmapResponse?
     @State private var selectedTab = FeatureBoardTab.open
@@ -77,13 +97,15 @@ private struct FeatureBoardView: View {
     @AppStorage private var email: String
     @State private var pendingAction: PendingAction?
     @State private var votedCodewords: Set<String> = []
+    @State private var testedCodewords: Set<String> = []
     @State private var errorMessage: String?
     @State private var statusMessage: String?
 
-    init(appShortName: String, apiKey: String, baseURL: URL) {
+    init(appShortName: String, apiKey: String, baseURL: URL, recordingContext: BoardRecordingContext? = nil) {
         self.appShortName = appShortName
         self.apiKey = apiKey
         self.baseURL = baseURL
+        self.recordingContext = recordingContext
         _email = AppStorage(wrappedValue: "", "featureberry.email.\(appShortName)")
     }
 
@@ -148,6 +170,8 @@ private struct FeatureBoardView: View {
                     FeatureBoardRow(
                         feature: feature,
                         hasVoted: feature.hasVoted || votedCodewords.contains(feature.codeword ?? ""),
+                        hasTested: feature.boardTab == .testing && testedCodewords.contains(
+                            feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
                         onVote: { vote(feature) },
                         onOpen: { navigationPath.append(feature.id) })
                     .listRowSeparator(.visible)
@@ -161,7 +185,12 @@ private struct FeatureBoardView: View {
                 if let feature = response?.features.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
                         feature: feature, appShortName: appShortName, apiKey: apiKey,
-                        baseURL: baseURL, email: email, onRecordingStarted: { dismiss() })
+                        baseURL: baseURL, email: email, onRecordingStarted: { dismiss() },
+                        onTested: { codeword, testerEmail in
+                            let store = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: testerEmail)
+                            store.markTested(codeword)
+                            if testerEmail == email { testedCodewords = store.codewords }
+                        })
                 }
             }
         }
@@ -169,9 +198,23 @@ private struct FeatureBoardView: View {
             testingFooter
         }
         .task {
-            FeatureBerrySessionManager.shared.recoverBoardSession(
+            await FeatureBerrySessionManager.shared.recoverBoardSession(
                 appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
+            testedCodewords = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: email).codewords
             await loadFeatures()
+            let context = recordingContext ?? FeatureBerrySessionManager.shared.boardContext
+            if let context, context.appShortName == appShortName, context.baseURL == baseURL,
+               FeatureBerrySessionManager.shared.boardAwaitingFeedback,
+               let feature = response?.features.first(where: { feature in
+                   if let id = context.featureId { return feature.id == id }
+                   return feature.codeword == context.codeword
+               }) {
+                selectedTab = .testing
+                navigationPath = [feature.id]
+            }
+        }
+        .onChange(of: email) { _, value in
+            testedCodewords = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: value).codewords
         }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
             userIsTesting = FeatureBerry.userIsTesting
@@ -314,12 +357,14 @@ private struct FeatureBoardDetail: View {
     let baseURL: URL
     let email: String
     let onRecordingStarted: () -> Void
+    let onTested: (String, String) -> Void
 
     @State private var feedback = ""
     @State private var addVideo = false
     @State private var showRecordingConfirmation = false
     @State private var isSubmitting = false
     @State private var message: String?
+    @ObservedObject private var sessionManager = FeatureBerrySessionManager.shared
 
     private var codeword: String {
         feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -329,6 +374,13 @@ private struct FeatureBoardDetail: View {
         FeatureBerryTestResult(
             testType: .feature, codeword: codeword, testerEmail: email,
             outcome: nil, feedback: feedback, checkedItems: [])
+    }
+
+    private var pendingRecording: BoardRecordingContext? {
+        guard sessionManager.boardAwaitingFeedback, let context = sessionManager.boardContext,
+              context.appShortName == appShortName, context.baseURL == baseURL,
+              context.codeword == codeword else { return nil }
+        return context
     }
 
     var body: some View {
@@ -346,13 +398,38 @@ private struct FeatureBoardDetail: View {
                 Section("Feedback") {
                     TextField("Share your feedback", text: $feedback, axis: .vertical)
                         .lineLimit(4...8)
-                    Toggle("Add Video", isOn: Binding(
-                        get: { addVideo },
-                        set: { value in
-                            addVideo = value
-                            if value { showRecordingConfirmation = true }
-                        }))
-                    .disabled(codeword.isEmpty || isSubmitting)
+                        .disabled(pendingRecording?.testRecordId != nil)
+                    if pendingRecording?.testRecordId != nil {
+                        Text("Feedback was submitted. Retry to finish uploading the video.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if pendingRecording != nil {
+                        HStack {
+                            Text("Attach video")
+                            Spacer()
+                            if let duration = sessionManager.boardVideoDuration {
+                                Label(duration, systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            } else {
+                                Text("No video captured").foregroundStyle(.secondary)
+                            }
+                        }
+                        if pendingRecording?.testRecordId == nil {
+                            Button("Remove video", role: .destructive) {
+                                Task { await sessionManager.cancelSession() }
+                            }
+                            .disabled(isSubmitting)
+                        }
+                    } else {
+                        Toggle("Add Video", isOn: Binding(
+                            get: { addVideo },
+                            set: { value in
+                                addVideo = value
+                                if value { showRecordingConfirmation = true }
+                            }))
+                        .disabled(codeword.isEmpty || isSubmitting)
+                    }
                     if codeword.isEmpty {
                         Text("Feedback is unavailable for this feature.")
                             .font(.footnote)
@@ -365,6 +442,9 @@ private struct FeatureBoardDetail: View {
         }
         .navigationTitle(feature.title)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if let context = pendingRecording { feedback = context.feedback }
+        }
         .alert("Record your session?", isPresented: $showRecordingConfirmation) {
             Button("Cancel", role: .cancel) { addVideo = false }
             Button("Start recording") { Task { await startRecording() } }
@@ -385,10 +465,17 @@ private struct FeatureBoardDetail: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let client = FeatureBerryClient(configuration: .init(apiKey: apiKey, baseURL: baseURL))
-            let telemetry = await FeatureBerryDeviceTelemetry.collect()
-            try await client.submitTestResult(result, telemetry: telemetry)
+            let testerEmail = pendingRecording?.email ?? email
+            if pendingRecording != nil {
+                try await sessionManager.submitBoardRecording(feedback: feedback)
+            } else {
+                let client = FeatureBerryClient(configuration: .init(apiKey: apiKey, baseURL: baseURL))
+                let telemetry = await FeatureBerryDeviceTelemetry.collect()
+                try await client.submitTestResult(result, telemetry: telemetry)
+            }
+            onTested(codeword, testerEmail)
             feedback = ""
+            addVideo = false
             message = "Thanks for your feedback!"
         } catch {
             message = error.localizedDescription
@@ -400,9 +487,10 @@ private struct FeatureBoardDetail: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let context = BoardRecordingContext(
+            var context = BoardRecordingContext(
                 appShortName: appShortName, baseURL: baseURL, codeword: codeword,
                 email: email, feedback: feedback)
+            context.featureId = feature.id
             try await FeatureBerrySessionManager.shared.startBoardRecording(context: context, apiKey: apiKey)
             onRecordingStarted()
         } catch {
@@ -416,6 +504,7 @@ private struct FeatureBoardDetail: View {
 private struct FeatureBoardRow: View {
     let feature: FeatureBerryRoadmapFeature
     let hasVoted: Bool
+    let hasTested: Bool
     let onVote: () -> Void
     let onOpen: () -> Void
 
@@ -453,6 +542,11 @@ private struct FeatureBoardRow: View {
                     .font(.headline)
                     .lineLimit(2)
                     .foregroundStyle(.primary)
+                if hasTested {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityLabel("Tested")
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .foregroundStyle(.secondary)

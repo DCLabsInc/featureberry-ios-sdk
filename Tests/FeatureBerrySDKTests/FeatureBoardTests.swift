@@ -181,6 +181,7 @@ import Testing
             appShortName: "StepDog", baseURL: URL(string: "https://portal.featureberry.com")!,
             codeword: "dark-mode", email: "tester@example.com", feedback: "The screen flickers")
         context.testRecordId = 42
+        context.featureId = 7
         let restored = try JSONDecoder().decode(
             BoardRecordingContext.self, from: JSONEncoder().encode(context))
         let client = FeatureBerryClient(configuration: .init(apiKey: "sdk-key", baseURL: restored.baseURL))
@@ -189,12 +190,41 @@ import Testing
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(restored.appShortName == "StepDog")
         #expect(restored.testRecordId == 42)
+        #expect(restored.featureId == 7)
         #expect(request.url?.path == "/api/sdk/v1/tests/results")
         #expect(json["testType"] as? String == "Feature")
         #expect(json["codeword"] as? String == "dark-mode")
         #expect(json["testerEmail"] as? String == "tester@example.com")
         #expect(json["feedback"] as? String == "The screen flickers")
         #expect((json["checkedItems"] as? [String]) == [])
+    }
+
+    @Test func boardRecordingContextDecodesOlderSessions() throws {
+        let json = #"{"appShortName":"StepDog","baseURL":"https://portal.featureberry.com","codeword":"dark-mode","email":"","feedback":"draft"}"#
+        let context = try JSONDecoder().decode(BoardRecordingContext.self, from: Data(json.utf8))
+        #expect(context.featureId == nil)
+        #expect(context.testRecordId == nil)
+        #expect(context.feedback == "draft")
+    }
+
+    @Test func testedFeaturesPersistAndAreScopedToTesterAndApp() throws {
+        let suite = "FeatureBoardTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = URL(string: "https://portal.featureberry.com")!
+        let store = TestedFeatures(appShortName: "StepDog", baseURL: url, email: "tester", defaults: defaults)
+        #expect(store.codewords.isEmpty)
+        store.markTested("dark-mode")
+        store.markTested("share")
+        #expect(store.codewords == ["dark-mode", "share"])
+        #expect(TestedFeatures(appShortName: "StepDog", baseURL: url, email: "other", defaults: defaults).codewords.isEmpty)
+        #expect(TestedFeatures(appShortName: "Other", baseURL: url, email: "tester", defaults: defaults).codewords.isEmpty)
+        #expect(TestedFeatures(appShortName: "StepDog", baseURL: URL(string: "https://other.example")!, email: "tester", defaults: defaults).codewords.isEmpty)
+    }
+
+    @Test(arguments: [(0.0, "0:00"), (9.9, "0:09"), (60.0, "1:00"), (125.0, "2:05"), (-1.0, "0:00"), (Double.nan, "0:00")])
+    func recordingDurationIsFormattedAsMinutesAndSeconds(seconds: Double, expected: String) {
+        #expect(RecordingLimits.formattedDuration(seconds) == expected)
     }
 
     @Test func roadmapRejectsUnknownNumericStatus() {
