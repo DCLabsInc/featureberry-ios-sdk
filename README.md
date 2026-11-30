@@ -74,6 +74,14 @@ selection handler):
 FeatureBerryFeatureBoard.present(from: self, appShortName: "YOUR_APP_SHORT_NAME", apiKey: apiKey)
 ```
 
+Both entry points accept `initialTab: .testing` to open the Testing tab instead
+of the default `.open`, for example:
+
+```swift
+FeatureBerryFeatureBoardButton(
+    appShortName: "YOUR_APP_SHORT_NAME", apiKey: apiKey, initialTab: .testing)
+```
+
 Here `self` is a `UIViewController`, and `apiKey` is your public SDK API key.
 Provide the public SDK API key generated for your app. Never include a privileged
 server secret in an iOS app. The board fetches roadmap features from the SDK API,
@@ -83,10 +91,14 @@ feature name, and optional description. Both endpoints receive the public SDK ke
 in the `X-Api-Key` header. The board stores the signed-in email per app and uses it
 to submit votes, suggestions, and testing feedback. Sign in with Apple is prompted
 when voting or submitting a suggestion without a saved email; feedback can also be
-submitted anonymously.
+submitted anonymously. The suggestion form displays the local tester alias, but
+suggestions are sent with the signed-in email, not the alias.
 
-The board separates Open, Testing, and Closed features. A Testing feature with a
-codeword accepts feedback, with an optional screen recording. Enabling Add Video
+The board separates Open, Testing, and Closed features. In the Testing list, tap
+the checkbox to mark a feature as reached before submitting feedback or starting
+a recording. Reached status is stored on the device per app, server, and tester
+alias; tap again to clear it. A Testing feature with a codeword accepts feedback,
+with an optional screen recording. Enabling Add Video
 asks for confirmation before recording; use the floating Stop button to finish
 and return to the feature detail. The attached video's duration is shown there;
 add feedback and submit it with the video. Successfully submitted features are
@@ -95,8 +107,10 @@ The feedback is submitted to the test-results endpoint and the video is attached
 to the resulting test record. If the app closes or crashes before
 submission completes, reopen the same board after relaunch to recover the pending
 recording and, after a crash, its crash log. Pending board recordings must be
-resolved before starting another test session. The board footer shows the current
-tester and controls `FeatureBerry.userIsTesting`. The tester name is a random
+resolved before starting another test session. Existing pending recordings can
+still be submitted even if they were created before reached tracking. The board
+footer shows the current tester and controls `FeatureBerry.userIsTesting`; the
+What's New testing toggle updates the same setting. The tester name is a random
 two-word alias stored per app; tap it to choose another. Board feedback includes
 the alias in its feedback text, including when a recording is recovered. Aliases
 are generated locally and may collide across devices; globally unique names would

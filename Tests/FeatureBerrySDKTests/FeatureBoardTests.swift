@@ -1,8 +1,48 @@
 import Foundation
 import Testing
 @testable import FeatureBerrySDK
+#if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
+import UIKit
+#endif
 
 @Suite struct FeatureBoardTests {
+    #if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
+    @Test @MainActor func originalBoardEntryPointsRemainAvailableAsFunctionReferences() {
+        let button = FeatureBerryFeatureBoardButton.init(appShortName:apiKey:baseURL:title:)
+        let present = FeatureBerryFeatureBoard.present(from:appShortName:apiKey:baseURL:)
+        _ = button
+        _ = present
+    }
+    #endif
+
+    @Test func initialBoardTabMapsToRequestedTab() {
+        #expect(FeatureBerryFeatureBoardInitialTab.open.boardTab == .open)
+        #expect(FeatureBerryFeatureBoardInitialTab.testing.boardTab == .testing)
+    }
+
+    @Test func reachedFeaturesCanBeChangedAndAreScopedToTesterAndApp() throws {
+        let suiteName = "FeatureBoardTests.reached.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let url = try #require(URL(string: "https://example.com"))
+        let store = ReachedFeatures(appShortName: "app", baseURL: url, testerName: "tester", defaults: defaults)
+        let otherTester = ReachedFeatures(appShortName: "app", baseURL: url, testerName: "other", defaults: defaults)
+        let otherApp = ReachedFeatures(appShortName: "other", baseURL: url, testerName: "tester", defaults: defaults)
+        #expect(store.codewords.isEmpty)
+        store.setReached(true, for: "feature")
+        #expect(store.codewords == ["feature"])
+        #expect(otherTester.codewords.isEmpty)
+        #expect(otherApp.codewords.isEmpty)
+        store.setReached(false, for: "feature")
+        #expect(store.codewords.isEmpty)
+    }
+
+    @Test func feedbackRequiresReachUnlessRecoveringRecording() {
+        #expect(!BoardFeedbackAccess.canSubmit(hasReached: false, recoveringRecording: false))
+        #expect(BoardFeedbackAccess.canSubmit(hasReached: true, recoveringRecording: false))
+        #expect(BoardFeedbackAccess.canSubmit(hasReached: false, recoveringRecording: true))
+    }
+
     @Test func testerNamesAreTwoWordsAndRotationChangesTheName() {
         var previous = BoardTesterName.generate()
         for _ in 0..<100 {

@@ -7,6 +7,18 @@ enum FeatureBoardTab: CaseIterable {
     case open, testing, closed
 }
 
+/// The tab selected when the feature board is first presented.
+public enum FeatureBerryFeatureBoardInitialTab: Sendable {
+    case open, testing
+
+    var boardTab: FeatureBoardTab {
+        switch self {
+        case .open: .open
+        case .testing: .testing
+        }
+    }
+}
+
 enum BoardTesterName {
     static let adjectives = [
         "Amber", "Blue", "Bold", "Bright", "Brisk", "Calm", "Clever", "Coral",
@@ -67,6 +79,33 @@ struct TestedFeatures {
         var values = codewords
         values.insert(codeword)
         defaults.set(Array(values), forKey: key)
+    }
+}
+
+struct ReachedFeatures {
+    let appShortName: String
+    let baseURL: URL
+    let testerName: String
+    var defaults: UserDefaults = .standard
+
+    private var key: String {
+        let scope = [appShortName, baseURL.absoluteString, testerName]
+        let encoded = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? ""
+        return "featureberry.reachedFeatures.\(encoded)"
+    }
+
+    var codewords: Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
+
+    func setReached(_ reached: Bool, for codeword: String) {
+        var values = codewords
+        if reached { values.insert(codeword) } else { values.remove(codeword) }
+        defaults.set(Array(values), forKey: key)
+    }
+}
+
+enum BoardFeedbackAccess {
+    static func canSubmit(hasReached: Bool, recoveringRecording: Bool) -> Bool {
+        hasReached || recoveringRecording
     }
 }
 
