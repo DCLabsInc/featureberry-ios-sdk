@@ -100,6 +100,7 @@ private struct FeatureBoardView: View {
     @State private var pendingAction: PendingAction?
     @State private var votedCodewords: Set<String> = []
     @State private var testedCodewords: Set<String> = []
+    @State private var reachedCodewords: Set<String> = []
     @State private var errorMessage: String?
     @State private var statusMessage: String?
 
@@ -175,6 +176,9 @@ private struct FeatureBoardView: View {
                         hasVoted: feature.hasVoted || votedCodewords.contains(feature.codeword ?? ""),
                         hasTested: feature.boardTab == .testing && testedCodewords.contains(
                             feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
+                        hasReached: reachedCodewords.contains(
+                            feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
+                        onToggleReached: { toggleReached(feature) },
                         onVote: { vote(feature) },
                         onOpen: { navigationPath.append(feature.id) })
                     .listRowSeparator(.visible)
@@ -190,6 +194,8 @@ private struct FeatureBoardView: View {
                     FeatureBoardDetail(
                         feature: feature, appShortName: appShortName, apiKey: apiKey,
                         baseURL: baseURL, email: email, testerName: testerName,
+                        hasReached: reachedCodewords.contains(
+                            feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
                         onRecordingStarted: { dismiss() },
                         onTested: { codeword, testerEmail in
                             let store = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: testerEmail)
@@ -204,6 +210,7 @@ private struct FeatureBoardView: View {
         }
         .task {
             if testerName.isEmpty { testerName = BoardTesterName.generate() }
+            loadReachedFeatures()
             await FeatureBerrySessionManager.shared.recoverBoardSession(
                 appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
             testedCodewords = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: email).codewords
@@ -224,6 +231,7 @@ private struct FeatureBoardView: View {
         .onChange(of: email) { _, value in
             testedCodewords = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: value).codewords
         }
+        .onChange(of: testerName) { _, _ in loadReachedFeatures() }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
             userIsTesting = FeatureBerry.userIsTesting
         }
@@ -301,6 +309,19 @@ private struct FeatureBoardView: View {
         response?.features.filter { $0.boardTab == tab }.count ?? 0
     }
 
+    private func loadReachedFeatures() {
+        reachedCodewords = ReachedFeatures(
+            appShortName: appShortName, baseURL: baseURL, testerName: testerName).codewords
+    }
+
+    private func toggleReached(_ feature: FeatureBerryRoadmapFeature) {
+        guard let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !codeword.isEmpty else { return }
+        let store = ReachedFeatures(appShortName: appShortName, baseURL: baseURL, testerName: testerName)
+        store.setReached(!reachedCodewords.contains(codeword), for: codeword)
+        reachedCodewords = store.codewords
+    }
+
     private func loadFeatures() async {
         isLoading = true
         defer { isLoading = false }
@@ -374,6 +395,7 @@ private struct FeatureBoardDetail: View {
     let baseURL: URL
     let email: String
     let testerName: String
+    let hasReached: Bool
     let onRecordingStarted: () -> Void
     let onTested: (String, String) -> Void
 
@@ -399,6 +421,11 @@ private struct FeatureBoardDetail: View {
               context.appShortName == appShortName, context.baseURL == baseURL,
               context.codeword == codeword else { return nil }
         return context
+    }
+
+    private var canSubmitFeedback: Bool {
+        BoardFeedbackAccess.canSubmit(
+            hasReached: hasReached, recoveringRecording: pendingRecording != nil)
     }
 
     var body: some View {
@@ -450,6 +477,10 @@ private struct FeatureBoardDetail: View {
                         Toggle("Add Video", isOn: Binding(
                             get: { addVideo },
                             set: { value in
+                                if value && !hasReached {
+                                    message = "Mark this feature as reached using its checkbox in the Testing list before recording feedback."
+                                    return
+                                }
                                 addVideo = value
                                 if value { showRecordingConfirmation = true }
                             }))
@@ -460,7 +491,15 @@ private struct FeatureBoardDetail: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    Button("Submit feedback") { Task { await submitFeedback() } }
+                    Button {
+                        if canSubmitFeedback {
+                            Task { await submitFeedback() }
+                        } else {
+                            message = "Mark this feature as reached using its checkbox in the Testing list before submitting feedback."
+                        }
+                    } label: {
+                        Label("Submit feedback", systemImage: canSubmitFeedback ? "paperplane" : "lock")
+                    }
                         .disabled(codeword.isEmpty || isSubmitting)
                 }
             }
@@ -486,7 +525,7 @@ private struct FeatureBoardDetail: View {
     }
 
     private func submitFeedback() async {
-        guard !isSubmitting, !codeword.isEmpty else { return }
+        guard !isSubmitting, !codeword.isEmpty, canSubmitFeedback else { return }
         isSubmitting = true
         defer { isSubmitting = false }
         do {
@@ -508,7 +547,7 @@ private struct FeatureBoardDetail: View {
     }
 
     private func startRecording() async {
-        guard !isSubmitting, !codeword.isEmpty else { return }
+        guard !isSubmitting, !codeword.isEmpty, hasReached else { return }
         isSubmitting = true
         defer { isSubmitting = false }
         do {
@@ -531,11 +570,25 @@ private struct FeatureBoardRow: View {
     let feature: FeatureBerryRoadmapFeature
     let hasVoted: Bool
     let hasTested: Bool
+    let hasReached: Bool
+    let onToggleReached: () -> Void
     let onVote: () -> Void
     let onOpen: () -> Void
 
     var body: some View {
         HStack(spacing: 14) {
+            if feature.boardTab == .testing {
+                Button(action: onToggleReached) {
+                    Image(systemName: hasReached ? "checkmark.square.fill" : "square")
+                        .font(.title2)
+                        .foregroundStyle(.pink)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .disabled(feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
+                .accessibilityLabel("\(hasReached ? "Reached" : "Not reached"): \(feature.title)")
+                .accessibilityHint("Tap to change whether you reached this feature")
+            } else {
             Button(action: onVote) {
                 VStack(spacing: 8) {
                     Image(systemName: hasVoted ? "checkmark" : "arrow.up")
@@ -554,6 +607,7 @@ private struct FeatureBoardRow: View {
                 hasVoted
                     ? "You voted for \(feature.title), \(feature.voteCount) votes"
                     : "Vote for \(feature.title), \(feature.voteCount) votes")
+            }
 
             Button(action: onOpen) { rowContent }
                 .buttonStyle(.plain)

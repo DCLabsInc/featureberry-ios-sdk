@@ -70,6 +70,33 @@ struct TestedFeatures {
     }
 }
 
+struct ReachedFeatures {
+    let appShortName: String
+    let baseURL: URL
+    let testerName: String
+    var defaults: UserDefaults = .standard
+
+    private var key: String {
+        let scope = [appShortName, baseURL.absoluteString, testerName]
+        let encoded = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? ""
+        return "featureberry.reachedFeatures.\(encoded)"
+    }
+
+    var codewords: Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
+
+    func setReached(_ reached: Bool, for codeword: String) {
+        var values = codewords
+        if reached { values.insert(codeword) } else { values.remove(codeword) }
+        defaults.set(Array(values), forKey: key)
+    }
+}
+
+enum BoardFeedbackAccess {
+    static func canSubmit(hasReached: Bool, recoveringRecording: Bool) -> Bool {
+        hasReached || recoveringRecording
+    }
+}
+
 public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
     public let id: Int
     public let title: String

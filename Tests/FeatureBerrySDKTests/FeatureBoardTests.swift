@@ -3,6 +3,29 @@ import Testing
 @testable import FeatureBerrySDK
 
 @Suite struct FeatureBoardTests {
+    @Test func reachedFeaturesCanBeChangedAndAreScopedToTesterAndApp() throws {
+        let suiteName = "FeatureBoardTests.reached.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let url = try #require(URL(string: "https://example.com"))
+        let store = ReachedFeatures(appShortName: "app", baseURL: url, testerName: "tester", defaults: defaults)
+        let otherTester = ReachedFeatures(appShortName: "app", baseURL: url, testerName: "other", defaults: defaults)
+        let otherApp = ReachedFeatures(appShortName: "other", baseURL: url, testerName: "tester", defaults: defaults)
+        #expect(store.codewords.isEmpty)
+        store.setReached(true, for: "feature")
+        #expect(store.codewords == ["feature"])
+        #expect(otherTester.codewords.isEmpty)
+        #expect(otherApp.codewords.isEmpty)
+        store.setReached(false, for: "feature")
+        #expect(store.codewords.isEmpty)
+    }
+
+    @Test func feedbackRequiresReachUnlessRecoveringRecording() {
+        #expect(!BoardFeedbackAccess.canSubmit(hasReached: false, recoveringRecording: false))
+        #expect(BoardFeedbackAccess.canSubmit(hasReached: true, recoveringRecording: false))
+        #expect(BoardFeedbackAccess.canSubmit(hasReached: false, recoveringRecording: true))
+    }
+
     @Test func testerNamesAreTwoWordsAndRotationChangesTheName() {
         var previous = BoardTesterName.generate()
         for _ in 0..<100 {
