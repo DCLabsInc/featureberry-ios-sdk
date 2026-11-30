@@ -96,6 +96,7 @@ private struct FeatureBoardView: View {
     @State private var suggestionName = ""
     @State private var suggestionDescription = ""
     @AppStorage private var email: String
+    @AppStorage private var testerName: String
     @State private var pendingAction: PendingAction?
     @State private var votedCodewords: Set<String> = []
     @State private var testedCodewords: Set<String> = []
@@ -108,6 +109,7 @@ private struct FeatureBoardView: View {
         self.baseURL = baseURL
         self.recordingContext = recordingContext
         _email = AppStorage(wrappedValue: "", "featureberry.email.\(appShortName)")
+        _testerName = AppStorage(wrappedValue: "", "featureberry.testerName.\(appShortName)")
     }
 
     private var client: FeatureBoardClient {
@@ -187,7 +189,8 @@ private struct FeatureBoardView: View {
                     ?? response?.features.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
                         feature: feature, appShortName: appShortName, apiKey: apiKey,
-                        baseURL: baseURL, email: email, onRecordingStarted: { dismiss() },
+                        baseURL: baseURL, email: email, testerName: testerName,
+                        onRecordingStarted: { dismiss() },
                         onTested: { codeword, testerEmail in
                             let store = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: testerEmail)
                             store.markTested(codeword)
@@ -200,6 +203,7 @@ private struct FeatureBoardView: View {
             testingFooter
         }
         .task {
+            if testerName.isEmpty { testerName = BoardTesterName.generate() }
             await FeatureBerrySessionManager.shared.recoverBoardSession(
                 appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
             testedCodewords = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: email).codewords
@@ -247,13 +251,22 @@ private struct FeatureBoardView: View {
     }
 
     private var testingFooter: some View {
-        Toggle(isOn: Binding(
-            get: { userIsTesting },
-            set: { userIsTesting = $0; FeatureBerry.userIsTesting = $0 }
-        )) {
-            Text("Testing as \(email.isEmpty ? "Anonymous" : email)")
-                .lineLimit(1)
-                .truncationMode(.middle)
+        HStack {
+            Text("Testing as")
+            Button {
+                testerName = BoardTesterName.generate(excluding: testerName)
+            } label: {
+                Text(testerName).underline()
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .accessibilityLabel("Tester name: \(testerName). Tap to change")
+            Spacer()
+            Toggle("Testing", isOn: Binding(
+                get: { userIsTesting },
+                set: { userIsTesting = $0; FeatureBerry.userIsTesting = $0 }
+            ))
+            .labelsHidden()
         }
         .foregroundStyle(.white)
         .tint(.pink)
@@ -360,6 +373,7 @@ private struct FeatureBoardDetail: View {
     let apiKey: String
     let baseURL: URL
     let email: String
+    let testerName: String
     let onRecordingStarted: () -> Void
     let onTested: (String, String) -> Void
 
@@ -375,9 +389,9 @@ private struct FeatureBoardDetail: View {
     }
 
     private var result: FeatureBerryTestResult {
-        FeatureBerryTestResult(
-            testType: .feature, codeword: codeword, testerEmail: email,
-            outcome: nil, feedback: feedback, checkedItems: [])
+        BoardRecordingContext(
+            appShortName: appShortName, baseURL: baseURL, codeword: codeword,
+            email: email, feedback: feedback, testerName: testerName).result
     }
 
     private var pendingRecording: BoardRecordingContext? {
@@ -500,7 +514,7 @@ private struct FeatureBoardDetail: View {
         do {
             var context = BoardRecordingContext(
                 appShortName: appShortName, baseURL: baseURL, codeword: codeword,
-                email: email, feedback: feedback)
+                email: email, feedback: feedback, testerName: testerName)
             context.featureId = feature.id
             context.featureTitle = feature.title
             try await FeatureBerrySessionManager.shared.startBoardRecording(context: context, apiKey: apiKey)

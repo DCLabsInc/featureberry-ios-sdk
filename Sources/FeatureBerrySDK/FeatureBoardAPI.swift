@@ -7,6 +7,29 @@ enum FeatureBoardTab: CaseIterable {
     case open, testing, closed
 }
 
+enum BoardTesterName {
+    static let adjectives = [
+        "Amber", "Blue", "Bold", "Bright", "Brisk", "Calm", "Clever", "Coral",
+        "Cosmic", "Cozy", "Daring", "Dazzling", "Dreamy", "Eager", "Emerald", "Fancy",
+        "Fuzzy", "Gentle", "Golden", "Happy", "Jolly", "Kind", "Lucky", "Merry",
+        "Mighty", "Moonlit", "Nimble", "Peppy", "Playful", "Quiet", "Rapid", "Sunny",
+        "Swift", "Teal", "Velvet", "Vivid", "Witty", "Zealous"
+    ]
+    static let animals = [
+        "Badger", "Bear", "Beaver", "Bunny", "Cat", "Cheetah", "Deer", "Dolphin",
+        "Eagle", "Falcon", "Finch", "Fox", "Frog", "Gazelle", "Giraffe", "Hedgehog",
+        "Koala", "Leopard", "Lion", "Lynx", "Otter", "Owl", "Panda", "Penguin",
+        "Puma", "Rabbit", "Raven", "Robin", "Seal", "Sparrow", "Squirrel", "Tiger",
+        "Turtle", "Whale", "Wolf", "Wombat", "Yak", "Zebra"
+    ]
+
+    static func generate(excluding current: String = "") -> String {
+        let adjective = adjectives.randomElement()!
+        let choices = animals.filter { adjective + $0 != current }
+        return adjective + choices.randomElement()!
+    }
+}
+
 struct BoardRecordingContext: Codable, Sendable {
     let appShortName: String
     let baseURL: URL
@@ -16,11 +39,13 @@ struct BoardRecordingContext: Codable, Sendable {
     var testRecordId: Int? = nil
     var featureId: Int? = nil
     var featureTitle: String? = nil
+    var testerName: String? = nil
 
     var result: FeatureBerryTestResult {
-        FeatureBerryTestResult(
+        let submittedFeedback = testerName.map { "Testing as \($0)\n\n\(feedback)" } ?? feedback
+        return FeatureBerryTestResult(
             testType: .feature, codeword: codeword, testerEmail: email,
-            outcome: nil, feedback: feedback, checkedItems: [])
+            outcome: nil, feedback: submittedFeedback, checkedItems: [])
     }
 }
 
