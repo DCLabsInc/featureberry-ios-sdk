@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum FeatureBoardTab: CaseIterable {
     case open, testing, closed
@@ -36,9 +39,40 @@ enum BoardTesterName {
     ]
 
     static func generate(excluding current: String = "") -> String {
+        generate(excluding: current, vendorIdentifier: deviceVendorIdentifier)
+    }
+
+    static func generate(excluding current: String = "", vendorIdentifier: String?) -> String {
+        let suffix = vendorSuffix(from: vendorIdentifier)
         let adjective = adjectives.randomElement()!
-        let choices = animals.filter { adjective + $0 != current }
-        return adjective + choices.randomElement()!
+        let choices = animals.filter { adjective + $0 + suffix != current }
+        return adjective + choices.randomElement()! + suffix
+    }
+
+    static func addingVendorSuffix(to name: String) -> String {
+        addingVendorSuffix(to: name, vendorIdentifier: deviceVendorIdentifier)
+    }
+
+    static func addingVendorSuffix(to name: String, vendorIdentifier: String?) -> String {
+        let suffix = vendorSuffix(from: vendorIdentifier)
+        guard !suffix.isEmpty else { return name }
+        let baseName = name.count >= 4 && name.suffix(4).allSatisfy { $0 >= "0" && $0 <= "9" }
+            ? String(name.dropLast(4))
+            : name
+        return baseName + suffix
+    }
+
+    private static var deviceVendorIdentifier: String? {
+        #if canImport(UIKit)
+        UIDevice.current.identifierForVendor?.uuidString
+        #else
+        nil
+        #endif
+    }
+
+    private static func vendorSuffix(from vendorIdentifier: String?) -> String {
+        let digits = vendorIdentifier?.filter { $0 >= "0" && $0 <= "9" } ?? ""
+        return digits.count >= 4 ? String(digits.suffix(4)) : ""
     }
 }
 

@@ -238,6 +238,7 @@ private struct FeatureBoardView: View {
         .task {
             userIsTesting = FeatureBerry.userIsTesting
             if testerName.isEmpty { testerName = BoardTesterName.generate() }
+            else { testerName = BoardTesterName.addingVendorSuffix(to: testerName) }
             loadReachedFeatures()
             await FeatureBerrySessionManager.shared.recoverBoardSession(
                 appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)

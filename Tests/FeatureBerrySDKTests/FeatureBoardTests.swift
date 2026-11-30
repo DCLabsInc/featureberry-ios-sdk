@@ -43,16 +43,33 @@ import UIKit
         #expect(BoardFeedbackAccess.canSubmit(hasReached: false, recoveringRecording: true))
     }
 
-    @Test func testerNamesAreTwoWordsAndRotationChangesTheName() {
-        var previous = BoardTesterName.generate()
+    @Test func testerNamesEndInTheLastFourVendorIDDigitsAndKeepThemWhenRotated() {
+        let vendorIdentifier = "1234-ABCD-5678-90EF"
+        let suffix = "7890"
+        var previous = BoardTesterName.generate(vendorIdentifier: vendorIdentifier)
         for _ in 0..<100 {
+            #expect(previous.hasSuffix(suffix))
+            let name = String(previous.dropLast(suffix.count))
             #expect(BoardTesterName.adjectives.contains { adjective in
-                BoardTesterName.animals.contains { previous == adjective + $0 }
+                BoardTesterName.animals.contains { name == adjective + $0 }
             })
-            let next = BoardTesterName.generate(excluding: previous)
+            let next = BoardTesterName.generate(excluding: previous, vendorIdentifier: vendorIdentifier)
             #expect(next != previous)
+            #expect(next.hasSuffix(suffix))
             previous = next
         }
+    }
+
+    @Test func savedTesterNamesGainOrUpdateTheirVendorIDSuffix() {
+        let vendorIdentifier = "1234-ABCD-5678-90EF"
+
+        #expect(BoardTesterName.addingVendorSuffix(to: "BlueMonkey", vendorIdentifier: vendorIdentifier)
+            == "BlueMonkey7890")
+        #expect(BoardTesterName.addingVendorSuffix(to: "BlueMonkey7890", vendorIdentifier: vendorIdentifier)
+            == "BlueMonkey7890")
+        #expect(BoardTesterName.addingVendorSuffix(to: "BlueMonkey1234", vendorIdentifier: vendorIdentifier)
+            == "BlueMonkey7890")
+        #expect(BoardTesterName.addingVendorSuffix(to: "BlueMonkey", vendorIdentifier: nil) == "BlueMonkey")
     }
 
     @Test func roadmapRequestUsesAppShortNameAndApiKeyQueryParameters() throws {
