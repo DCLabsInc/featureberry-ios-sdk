@@ -419,6 +419,10 @@ when the developer submits feedback after relaunching the app.
 
 After a user starts a session, the SDK asks for confirmation before recording the
 app's screen with ReplayKit and displays a floating button for the session menu.
+Choose **Cancel** in that menu to stop the session and discard its local recording
+without submitting feedback. Cancellation cannot undo an earlier submission or
+remove a recovered recording already saved to Photos. The **X** closes the menu
+and leaves the session running.
 
 ## Checklist items
 

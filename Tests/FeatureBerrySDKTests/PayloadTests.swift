@@ -41,6 +41,18 @@ import UIKit
     }
 }
 
+@Suite @MainActor struct SessionCancellationTests {
+    @Test func cancellingAnInactiveSessionIsANoOp() async {
+        let manager = FeatureBerrySessionManager()
+        manager.toggleChecklistItem(key: "item")
+
+        await manager.cancelSession()
+        await manager.cancelSession()
+
+        #expect(manager.checkedChecklistItemKeys == ["item"])
+    }
+}
+
 @Suite struct RecordingStartFailureMessageTests {
     @Test func userDecliningRecordingShowsConciseMessage() {
         let error = NSError(

@@ -133,6 +133,7 @@ struct ChecklistMenuView: View {
     @State private var signInError: String?
     @State private var feedback: String
     @State private var isSubmitting = false
+    @State private var isCancelling = false
     @State private var submissionError: String?
     @State private var errorDetails: String?
     @State private var showingErrorDetails = false
@@ -296,8 +297,16 @@ struct ChecklistMenuView: View {
             .navigationBarTitleDisplayMode(.inline)
             .tint(.pink)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") {
+                        isCancelling = true
+                        Task { await sessionManager.cancelSession() }
+                    }
+                    .disabled(isSubmitting || isCancelling)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("X") { dismiss() }
+                        .disabled(isCancelling)
                 }
             }
             .alert("Error submitting feedback", isPresented: $showingErrorDetails) {
@@ -310,13 +319,13 @@ struct ChecklistMenuView: View {
             }
         }
         .overlay {
-            if isSubmitting {
+            if isSubmitting || isCancelling {
                 ZStack {
                     Color.black.opacity(0.5).ignoresSafeArea()
                     VStack(spacing: 16) {
                         ProgressView()
                             .controlSize(.large)
-                        Text("Submitting test results")
+                        Text(isCancelling ? "Cancelling session" : "Submitting test results")
                             .font(.headline)
                     }
                     .padding(24)
@@ -325,7 +334,7 @@ struct ChecklistMenuView: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .interactiveDismissDisabled(isSubmitting)
+        .interactiveDismissDisabled(isSubmitting || isCancelling)
         .preferredColorScheme(.dark)
     }
 
