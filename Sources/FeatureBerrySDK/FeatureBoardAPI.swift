@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum FeatureBoardTab: CaseIterable {
     case open, testing, closed
@@ -36,9 +39,23 @@ enum BoardTesterName {
     ]
 
     static func generate(excluding current: String = "") -> String {
+        generate(excluding: current, vendorIdentifier: deviceVendorIdentifier)
+    }
+
+    static func generate(excluding current: String = "", vendorIdentifier: String?) -> String {
+        let digits = vendorIdentifier?.filter { $0 >= "0" && $0 <= "9" } ?? ""
+        let suffix = digits.count >= 4 ? String(digits.suffix(4)) : ""
         let adjective = adjectives.randomElement()!
-        let choices = animals.filter { adjective + $0 != current }
-        return adjective + choices.randomElement()!
+        let choices = animals.filter { adjective + $0 + suffix != current }
+        return adjective + choices.randomElement()! + suffix
+    }
+
+    private static var deviceVendorIdentifier: String? {
+        #if canImport(UIKit)
+        UIDevice.current.identifierForVendor?.uuidString
+        #else
+        nil
+        #endif
     }
 }
 
