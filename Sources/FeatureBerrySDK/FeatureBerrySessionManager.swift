@@ -207,7 +207,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
     func recoverBoardSession(appShortName: String, apiKey: String, baseURL: URL) {
         guard !isActive, let context = CrashReporter.boardContext,
               context.appShortName == appShortName, context.baseURL == baseURL,
-              let recovery = CrashReporter.recoverCrashedSession() else { return }
+              let recovery = CrashReporter.recoverBoardSession() else { return }
         boardContext = context
         boardClient = FeatureBerryClient(configuration: .init(apiKey: apiKey, baseURL: baseURL))
         crashRecovery = recovery
@@ -285,16 +285,29 @@ public final class FeatureBerrySessionManager: ObservableObject {
     }
 
     private func submitBoardRecording() async {
-        guard isActive, !boardSubmitting, let context = boardContext, let client = boardClient else { return }
+        guard isActive, !boardSubmitting, var context = boardContext, let client = boardClient else { return }
         boardSubmitting = true
         defer { boardSubmitting = false }
         let size = pendingVideoURL.map(RecordingLimits.fileSize(at:)) ?? 0
         let tooLarge = RecordingLimits.exceedsUploadLimit(fileSize: size)
         do {
-            let telemetry = await FeatureBerryDeviceTelemetry.collect()
-            try await client.submitTestResult(
-                context.result, telemetry: telemetry, videoURL: tooLarge ? nil : pendingVideoURL,
-                crashLogURL: crashRecovery?.crashLogURL)
+            if context.testRecordId == nil {
+                let telemetry = await FeatureBerryDeviceTelemetry.collect()
+                let data = try await client.send(request: client.makeResultRequest(context.result, telemetry: telemetry))
+                context.testRecordId = try JSONDecoder().decode(FeatureBerryClient.TestResultResponse.self, from: data).testRecordId
+                boardContext = context
+                CrashReporter.updateBoardContext(context)
+            }
+            guard let recordId = context.testRecordId else { return }
+            if let video = pendingVideoURL, !tooLarge {
+                let endpoint = try client.makeVideoRequestURL(testRecordId: recordId)
+                try await SessionUploader(apiKey: client.configuration.apiKey, endpoint: endpoint).upload(videoURL: video)
+            }
+            if let crashLog = crashRecovery?.crashLogURL,
+               let endpoint = try? client.makeRequest(method: "POST", path: "/tests/\(recordId)/crash-log").url {
+                try? await SessionUploader(apiKey: client.configuration.apiKey, endpoint: endpoint)
+                    .upload(fileURL: crashLog, field: "crashLog", mimeType: "text/plain")
+            }
             var saved = crashRecovery?.savedToPhotos ?? false
             if !saved, let video = pendingVideoURL { saved = await saveToCameraRoll(video) }
             let scene = overlay?.presenter?.view.window?.windowScene
@@ -415,6 +428,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
 
     private func handleRecordingLimitReached() async {
         if boardContext != nil {
+            limitTask = nil
             await stopBoardRecording()
             return
         }

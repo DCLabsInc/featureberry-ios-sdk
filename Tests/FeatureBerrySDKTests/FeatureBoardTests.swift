@@ -177,9 +177,10 @@ import Testing
     }
 
     @Test func boardRecordingContextRestoresFeatureFeedback() throws {
-        let context = BoardRecordingContext(
+        var context = BoardRecordingContext(
             appShortName: "StepDog", baseURL: URL(string: "https://portal.featureberry.com")!,
             codeword: "dark-mode", email: "tester@example.com", feedback: "The screen flickers")
+        context.testRecordId = 42
         let restored = try JSONDecoder().decode(
             BoardRecordingContext.self, from: JSONEncoder().encode(context))
         let client = FeatureBerryClient(configuration: .init(apiKey: "sdk-key", baseURL: restored.baseURL))
@@ -187,6 +188,7 @@ import Testing
         let body = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(restored.appShortName == "StepDog")
+        #expect(restored.testRecordId == 42)
         #expect(request.url?.path == "/api/sdk/v1/tests/results")
         #expect(json["testType"] as? String == "Feature")
         #expect(json["codeword"] as? String == "dark-mode")

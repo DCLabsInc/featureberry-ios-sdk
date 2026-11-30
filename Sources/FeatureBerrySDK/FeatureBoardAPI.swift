@@ -13,6 +13,7 @@ struct BoardRecordingContext: Codable, Sendable {
     let codeword: String
     let email: String
     let feedback: String
+    var testRecordId: Int? = nil
 
     var result: FeatureBerryTestResult {
         FeatureBerryTestResult(

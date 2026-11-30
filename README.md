@@ -89,9 +89,11 @@ The board separates Open, Testing, and Closed features. A Testing feature with a
 codeword accepts feedback, with an optional screen recording. Enabling Add Video
 asks for confirmation before recording; use the floating Stop button to finish
 and submit. The feedback is submitted to the test-results endpoint and the video
-is attached to the resulting test record. If the app crashes, reopen the board
-after relaunch to recover and submit the recording and crash log. The board footer
-shows the current tester and controls `FeatureBerry.userIsTesting`.
+is attached to the resulting test record. If the app closes or crashes before
+submission completes, reopen the same board after relaunch to recover the pending
+recording and, after a crash, its crash log. Pending board recordings must be
+resolved before starting another test session. The board footer shows the current
+tester and controls `FeatureBerry.userIsTesting`.
 
 ## Feature flags and testing mode
 

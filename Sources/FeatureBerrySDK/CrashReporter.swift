@@ -7,7 +7,7 @@ import UIKit
 /// Details of a session that ended in a crash, recovered on the next launch.
 struct CrashRecovery: Sendable {
     let videoURL: URL?
-    let crashLogURL: URL
+    let crashLogURL: URL?
     var savedToPhotos: Bool
 }
 
@@ -58,6 +58,12 @@ enum CrashReporter {
         write(marker)
     }
 
+    static func updateBoardContext(_ context: BoardRecordingContext) {
+        guard var marker = readMarker(), marker.board != nil else { return }
+        marker.board = context
+        write(marker)
+    }
+
     static func endSession() {
         if let name = readMarker()?.videoFileName {
             try? FileManager.default.removeItem(at: videoURL(fileName: name))
@@ -72,6 +78,7 @@ enum CrashReporter {
             try? FileManager.default.removeItem(at: crashLogURL)
             return nil
         }
+
         guard FileManager.default.fileExists(atPath: crashLogURL.path) else {
             endSession()
             return nil
@@ -79,6 +86,14 @@ enum CrashReporter {
         var video = marker.videoFileName.map(videoURL(fileName:))
         if let url = video, RecordingLimits.fileSize(at: url) == 0 { video = nil }
         return CrashRecovery(videoURL: video, crashLogURL: crashLogURL, savedToPhotos: marker.savedToPhotos)
+    }
+
+    static func recoverBoardSession() -> CrashRecovery? {
+        guard let marker = readMarker(), marker.board != nil else { return nil }
+        var video = marker.videoFileName.map(videoURL(fileName:))
+        if let url = video, RecordingLimits.fileSize(at: url) == 0 { video = nil }
+        let log = FileManager.default.fileExists(atPath: crashLogURL.path) ? crashLogURL : nil
+        return CrashRecovery(videoURL: video, crashLogURL: log, savedToPhotos: marker.savedToPhotos)
     }
 
     private static func readMarker() -> Marker? {
