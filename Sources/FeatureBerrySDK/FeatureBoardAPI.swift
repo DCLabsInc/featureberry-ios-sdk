@@ -35,8 +35,10 @@ struct BoardRecordingContext: Codable, Sendable {
     let baseURL: URL
     let codeword: String
     let email: String
-    let feedback: String
+    var feedback: String
     var testRecordId: Int? = nil
+    var featureId: Int? = nil
+    var featureTitle: String? = nil
     var testerName: String? = nil
 
     var result: FeatureBerryTestResult {
@@ -44,6 +46,27 @@ struct BoardRecordingContext: Codable, Sendable {
         return FeatureBerryTestResult(
             testType: .feature, codeword: codeword, testerEmail: email,
             outcome: nil, feedback: submittedFeedback, checkedItems: [])
+    }
+}
+
+struct TestedFeatures {
+    let appShortName: String
+    let baseURL: URL
+    let email: String
+    var defaults: UserDefaults = .standard
+
+    private var key: String {
+        let scope = [appShortName, baseURL.absoluteString, email]
+        let encoded = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? ""
+        return "featureberry.testedFeatures.\(encoded)"
+    }
+
+    var codewords: Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
+
+    func markTested(_ codeword: String) {
+        var values = codewords
+        values.insert(codeword)
+        defaults.set(Array(values), forKey: key)
     }
 }
 
@@ -59,6 +82,20 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
     public let codeword: String?
     public let hasVoted: Bool
     private let featureDetailURL: String?
+
+    init(pendingRecording context: BoardRecordingContext) {
+        id = context.featureId ?? -1
+        title = context.featureTitle ?? context.codeword
+        description = nil
+        status = nil
+        horizon = "Testing"
+        priority = nil
+        voteCount = 0
+        links = [:]
+        codeword = context.codeword
+        hasVoted = false
+        featureDetailURL = nil
+    }
 
     public var detailURL: String? {
         Self.link(in: links, matching: ["FeatureDetail", "featureDetail", "detail", "details"])
