@@ -1,8 +1,20 @@
 import Foundation
 import Testing
 @testable import FeatureBerrySDK
+#if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
+import UIKit
+#endif
 
 @Suite struct FeatureBoardTests {
+    #if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
+    @Test @MainActor func originalBoardEntryPointsRemainAvailableAsFunctionReferences() {
+        let button = FeatureBerryFeatureBoardButton.init(appShortName:apiKey:baseURL:title:)
+        let present = FeatureBerryFeatureBoard.present(from:appShortName:apiKey:baseURL:)
+        _ = button
+        _ = present
+    }
+    #endif
+
     @Test func initialBoardTabMapsToRequestedTab() {
         #expect(FeatureBerryFeatureBoardInitialTab.open.boardTab == .open)
         #expect(FeatureBerryFeatureBoardInitialTab.testing.boardTab == .testing)

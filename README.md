@@ -91,7 +91,8 @@ feature name, and optional description. Both endpoints receive the public SDK ke
 in the `X-Api-Key` header. The board stores the signed-in email per app and uses it
 to submit votes, suggestions, and testing feedback. Sign in with Apple is prompted
 when voting or submitting a suggestion without a saved email; feedback can also be
-submitted anonymously.
+submitted anonymously. The suggestion form displays the local tester alias, but
+suggestions are sent with the signed-in email, not the alias.
 
 The board separates Open, Testing, and Closed features. In the Testing list, tap
 the checkbox to mark a feature as reached before submitting feedback or starting

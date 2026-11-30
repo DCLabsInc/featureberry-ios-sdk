@@ -17,8 +17,17 @@ public struct FeatureBerryFeatureBoardButton: View {
         appShortName: String,
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board"
+    ) {
+        self.init(appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, title: title, initialTab: .open)
+    }
+
+    public init(
+        appShortName: String,
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         title: String = "Feature Board",
-        initialTab: FeatureBerryFeatureBoardInitialTab = .open
+        initialTab: FeatureBerryFeatureBoardInitialTab
     ) {
         self.appShortName = appShortName
         self.apiKey = apiKey
@@ -44,8 +53,17 @@ public enum FeatureBerryFeatureBoard {
         from presenter: UIViewController,
         appShortName: String,
         apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL
+    ) {
+        present(from: presenter, appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, initialTab: .open)
+    }
+
+    public static func present(
+        from presenter: UIViewController,
+        appShortName: String,
+        apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
-        initialTab: FeatureBerryFeatureBoardInitialTab = .open
+        initialTab: FeatureBerryFeatureBoardInitialTab
     ) {
         let controller = UIHostingController(
             rootView: FeatureBoardView(
@@ -425,6 +443,7 @@ private struct FeatureBoardDetail: View {
     @State private var feedback = ""
     @State private var addVideo = false
     @State private var showRecordingConfirmation = false
+    @State private var isRecoveringRecording = false
     @State private var isSubmitting = false
     @State private var message: String?
     @ObservedObject private var sessionManager = FeatureBerrySessionManager.shared
@@ -448,7 +467,7 @@ private struct FeatureBoardDetail: View {
 
     private var canSubmitFeedback: Bool {
         BoardFeedbackAccess.canSubmit(
-            hasReached: hasReached, recoveringRecording: pendingRecording != nil)
+            hasReached: hasReached, recoveringRecording: pendingRecording != nil || isRecoveringRecording)
     }
 
     var body: some View {
@@ -530,7 +549,10 @@ private struct FeatureBoardDetail: View {
         .navigationTitle(feature.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            if let context = pendingRecording { feedback = context.feedback }
+            if let context = pendingRecording {
+                isRecoveringRecording = true
+                feedback = context.feedback
+            }
         }
         .alert("Record your session?", isPresented: $showRecordingConfirmation) {
             Button("Cancel", role: .cancel) { addVideo = false }
@@ -563,6 +585,7 @@ private struct FeatureBoardDetail: View {
             onTested(codeword, testerEmail)
             feedback = ""
             addVideo = false
+            isRecoveringRecording = false
             message = "Thanks for your feedback!"
         } catch {
             message = error.localizedDescription
