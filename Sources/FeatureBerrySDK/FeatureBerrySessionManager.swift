@@ -48,6 +48,8 @@ public final class FeatureBerrySessionManager: ObservableObject {
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
     private var isActive = false
+    private var isCancelling = false
+    private var stoppingRecording: Task<URL?, Never>?
     private var limitTask: Task<Void, Never>?
     private var crashRecovery: CrashRecovery?
     private var launchObserver: NSObjectProtocol?
@@ -432,10 +434,12 @@ public final class FeatureBerrySessionManager: ObservableObject {
             await stopBoardRecording()
             return
         }
-        guard isActive, !awaitingFeedback else { return }
+        guard isActive, !isCancelling, !awaitingFeedback else { return }
         awaitingFeedback = true
         TouchIndicator.shared.stop()
-        pendingVideoURL = await stopRecording()
+        let videoURL = await stopRecording()
+        guard isActive, !isCancelling else { return }
+        pendingVideoURL = videoURL
 
         let minutes = Int((RecordingLimits.maxDuration / 60).rounded(.down))
         let alert = UIAlertController(
@@ -488,7 +492,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
             menuController = nil
             overlay?.restoreKey()
         }
-        guard menuController == nil, let presenter = overlay?.presenter else { return }
+        guard !isCancelling, menuController == nil, let presenter = overlay?.presenter else { return }
         guard let test = currentTest else { return }
         let view = ChecklistMenuView(test: test, sessionManager: self, initialFeedback: initialFeedback) { [weak self] outcome, email, feedback, checkedItems in
             guard let self, let configuration = self.configuration else { return }
@@ -517,6 +521,18 @@ public final class FeatureBerrySessionManager: ObservableObject {
         overlay?.restoreKey()
     }
 
+    func cancelSession() async {
+        guard isActive, !isCancelling else { return }
+        isCancelling = true
+        limitTask?.cancel()
+        stopObserving()
+        await dismissMenu()
+        await finishSession()
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["com.featureberry.sdk.paused"])
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["com.featureberry.sdk.paused"])
+        isCancelling = false
+    }
+
     // MARK: Lifecycle
 
     private func observeLifecycle() {
@@ -536,7 +552,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
     }
 
     private func handleInterruption() async {
-        guard isActive else { return }
+        guard isActive, !isCancelling else { return }
         if boardContext != nil {
             guard !awaitingFeedback, !boardSubmitting else { return }
             boardSubmitting = true
@@ -554,8 +570,10 @@ public final class FeatureBerrySessionManager: ObservableObject {
             awaitingFeedback = true
             TouchIndicator.shared.stop()
             let taskID = UIApplication.shared.beginBackgroundTask(withName: "FeatureBerry.finalize")
-            pendingVideoURL = await stopRecording()
+            let videoURL = await stopRecording()
             if taskID != .invalid { UIApplication.shared.endBackgroundTask(taskID) }
+            guard isActive, !isCancelling else { return }
+            pendingVideoURL = videoURL
         }
 
         let content = UNMutableNotificationContent()
@@ -564,10 +582,14 @@ public final class FeatureBerrySessionManager: ObservableObject {
         content.sound = .default
         let request = UNNotificationRequest(identifier: "com.featureberry.sdk.paused", content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
+        if !isActive || isCancelling {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [request.identifier])
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [request.identifier])
+        }
     }
 
     private func handleForeground() {
-        guard isActive, awaitingFeedback else { return }
+        guard isActive, !isCancelling, awaitingFeedback else { return }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["com.featureberry.sdk.paused"])
         if boardContext != nil {
             Task { @MainActor in await submitBoardRecording() }
@@ -625,7 +647,6 @@ public final class FeatureBerrySessionManager: ObservableObject {
 
     private func finishSession() async {
         guard isActive else { return }
-        isActive = false
         limitTask?.cancel()
         limitTask = nil
         stopObserving()
@@ -633,7 +654,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
         overlay?.hide()
         overlay = nil
         var videoURL = pendingVideoURL
-        if videoURL == nil && !awaitingFeedback {
+        if videoURL == nil {
             videoURL = await stopRecording()
         }
         privacyMaskOverlay.stop()
@@ -646,6 +667,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
         currentTest = nil
         boardContext = nil
         boardClient = nil
+        isActive = false
     }
 
     private enum BoardRecordingError: LocalizedError {
@@ -661,9 +683,15 @@ public final class FeatureBerrySessionManager: ObservableObject {
     }
 
     private func stopRecording() async -> URL? {
-        let videoURL = await recorder.stop()
-        privacyMaskOverlay.stop()
-        return videoURL
+        if let stoppingRecording { return await stoppingRecording.value }
+        let task = Task { @MainActor in
+            let videoURL = await recorder.stop()
+            privacyMaskOverlay.stop()
+            stoppingRecording = nil
+            return videoURL
+        }
+        stoppingRecording = task
+        return await task.value
     }
 }
 
