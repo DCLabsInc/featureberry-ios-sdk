@@ -154,6 +154,7 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
     public let links: [String: String]
     public let codeword: String?
     public let hasVoted: Bool
+    public let isBug: Bool
     private let featureDetailURL: String?
 
     init(pendingRecording context: BoardRecordingContext) {
@@ -167,6 +168,7 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         links = [:]
         codeword = context.codeword
         hasVoted = false
+        isBug = false
         featureDetailURL = nil
     }
 
@@ -191,6 +193,7 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         case codeword
         case Codeword
         case hasVoted
+        case isBug
         case statusLabel
         case featureDetailURL
         case featureDetailUrl
@@ -212,6 +215,7 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
             ?? container.decodeIfPresent(String.self, forKey: .Codeword)
         hasVoted = try container.decodeIfPresent(Bool.self, forKey: .hasVoted)
             ?? false
+        isBug = try container.decodeIfPresent(Bool.self, forKey: .isBug) ?? false
         featureDetailURL = try container.decodeIfPresent(String.self, forKey: .featureDetailURL)
             ?? container.decodeIfPresent(String.self, forKey: .featureDetailUrl)
     }
@@ -302,13 +306,26 @@ public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
     public let email: String
     public let featureName: String
     public let description: String?
+    public let isBug: Bool
 
-    public init(appShortName: String, apiKey: String, email: String, featureName: String, description: String? = nil) {
+    public init(
+        appShortName: String, apiKey: String, email: String, featureName: String, description: String? = nil
+    ) {
+        self.init(
+            appShortName: appShortName, apiKey: apiKey, email: email, featureName: featureName,
+            description: description, isBug: false)
+    }
+
+    public init(
+        appShortName: String, apiKey: String, email: String, featureName: String,
+        description: String? = nil, isBug: Bool
+    ) {
         self.appShortName = appShortName
         self.apiKey = apiKey
         self.email = email
         self.featureName = featureName
         self.description = description
+        self.isBug = isBug
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -316,6 +333,7 @@ public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
         case email
         case featureName
         case description
+        case isBug
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -324,10 +342,11 @@ public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
         try container.encode(email, forKey: .email)
         try container.encode(featureName, forKey: .featureName)
         try container.encodeIfPresent(description, forKey: .description)
+        if isBug { try container.encode(true, forKey: .isBug) }
     }
 }
 
-struct FeatureBoardConfiguration: Sendable {
+struct FeatureBoardConfiguration: Sendable, Equatable {
     let appShortName: String
     let apiKey: String
     let baseURL: URL

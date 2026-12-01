@@ -2,7 +2,25 @@ import Foundation
 import Testing
 @testable import FeatureBerrySDK
 #if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
+import Observation
 import UIKit
+
+private final class BoardObservationCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    func increment() {
+        lock.lock()
+        defer { lock.unlock() }
+        value += 1
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
 #endif
 
 @Suite struct FeatureBoardTests {
@@ -10,8 +28,73 @@ import UIKit
     @Test @MainActor func originalBoardEntryPointsRemainAvailableAsFunctionReferences() {
         let button = FeatureBerryFeatureBoardButton.init(appShortName:apiKey:baseURL:title:)
         let present = FeatureBerryFeatureBoard.present(from:appShortName:apiKey:baseURL:)
+        let suggestion = FeatureBerryFeatureSuggestion.init(appShortName:apiKey:email:featureName:description:)
         _ = button
         _ = present
+        _ = suggestion
+    }
+
+    @Test @MainActor func settingsStateTracksTestingModeAndBoardCounts() throws {
+        let previousClient = FeatureBerry.client
+        let previousTestingMode = FeatureBerry.userIsTesting
+        defer {
+            FeatureBerry.client = previousClient
+            FeatureBerry.userIsTesting = previousTestingMode
+        }
+        let configuration = FeatureBoardConfiguration(
+            appShortName: "settings-test", apiKey: "key", baseURL: URL(string: "https://example.com")!)
+        FeatureBerry.client = FeatureBerryFeatureClient(
+            apiKey: configuration.apiKey, appShortName: configuration.appShortName, baseURL: configuration.baseURL)
+        let sdk = FeatureBoardSDK.shared
+        sdk.openReportBug()
+        #expect(sdk.destination == .reportBug)
+        sdk.openFeatureRequests()
+        #expect(sdk.destination == .featureRequests)
+        sdk.openTestFeatures()
+        #expect(sdk.destination == .testFeatures)
+        sdk.destination = nil
+        FeatureBerry.userIsTesting = false
+        let testingChanges = BoardObservationCounter()
+        withObservationTracking {
+            _ = sdk.isTestMode
+        } onChange: {
+            testingChanges.increment()
+        }
+        FeatureBerry.userIsTesting = true
+        #expect(sdk.isTestMode)
+        #expect(testingChanges.count == 1)
+        sdk.isTestMode = false
+        #expect(!FeatureBerry.userIsTesting)
+
+        let response = try JSONDecoder().decode(FeatureBerryRoadmapResponse.self, from: Data("""
+        {"features":[
+          {"id":1,"title":"Open","status":"Backlog"},
+          {"id":2,"title":"Testing","horizon":"Testing"},
+          {"id":3,"title":"Testing too","horizon":"Testing"},
+          {"id":4,"title":"Closed","status":"Done"},
+          {"id":5,"title":"Bug","isBug":true,"status":"Backlog"}
+        ]}
+        """.utf8))
+        let countChanges = BoardObservationCounter()
+        withObservationTracking {
+            _ = sdk.testFeatureCount
+        } onChange: {
+            countChanges.increment()
+        }
+        sdk.updateCounts(response, configuration: configuration)
+        #expect(sdk.featureRequestCount == 1)
+        #expect(sdk.testFeatureCount == 2)
+        #expect(countChanges.count == 1)
+
+        let otherConfiguration = FeatureBoardConfiguration(
+            appShortName: "other", apiKey: "key", baseURL: configuration.baseURL)
+        let empty = try JSONDecoder().decode(FeatureBerryRoadmapResponse.self, from: Data("[]".utf8))
+        sdk.updateCounts(empty, configuration: otherConfiguration)
+        #expect(sdk.featureRequestCount == 1)
+        #expect(sdk.testFeatureCount == 2)
+        sdk.updateCounts(empty, configuration: configuration)
+        #expect(sdk.featureRequestCount == 0)
+        #expect(sdk.testFeatureCount == 0)
     }
     #endif
 
@@ -129,6 +212,20 @@ import UIKit
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
 
         #expect(json["description"] == nil)
+        #expect(json["isBug"] == nil)
+    }
+
+    @Test func bugReportUsesSuggestionEndpointWithIsBug() throws {
+        let client = FeatureBoardClient(configuration: .init(
+            appShortName: "StepDog", apiKey: "sdk-key", baseURL: URL(string: "https://example.com")!))
+        let request = try client.makeSuggestionRequest(FeatureBerryFeatureSuggestion(
+            appShortName: "StepDog", apiKey: "sdk-key", email: "tester@example.com",
+            featureName: "Crash on launch", description: "After tapping start", isBug: true))
+        let body = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(request.url?.path == "/api/sdk/v1/feature-suggestions")
+        #expect(json["featureName"] as? String == "Crash on launch")
+        #expect(json["isBug"] as? Bool == true)
     }
 
     @Test func voteRequestPostsCodewordAndEmailToV1Endpoint() throws {

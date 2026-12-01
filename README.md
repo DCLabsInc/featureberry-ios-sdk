@@ -67,6 +67,34 @@ struct SettingsView: View {
 }
 ```
 
+For a complete native SwiftUI settings section, configure `FeatureBerry` at
+startup as shown below, then add this single line inside a `Form` or `List`:
+
+```swift
+FeatureBoardSettingsSection(title: "Feedback")
+```
+
+The title defaults to `"XXX"`. The section opens the Open and Testing board
+tabs and shows their feature counts when nonzero. It refreshes counts when
+shown, after the board closes, and when the board loads its roadmap; call
+`await FeatureBoardSDK.shared.refreshCounts()` to refresh at other times.
+Count-loading errors are shown in the section and available through
+`FeatureBoardSDK.shared.errorMessage`. The testing row follows the persisted
+`FeatureBerry.userIsTesting` setting. `FeatureBoardSDK.shared.isTestMode` reads
+and updates the same setting.
+
+Report a bug opens the signed-in user's bug list. An unread admin-comment count
+appears in red; open a bug to see its details and comments, or tap **New Bug**
+to submit a report. Bug reports and their comments are private to the reporter
+and admins. Other feature and testing details show public comments and let
+signed-in users add comments. The bug list refreshes when opened, when returning
+from a bug, when the app becomes active, and on pull-to-refresh; comments have a
+refresh button. Sign-in sessions are stored in the device Keychain and require
+signing in again when expired.
+
+**Backend required:** these discussion features use the proposed API contract
+below; they will report errors until the backend implements it.
+
 For UIKit apps, present it from a view controller (for example, in a table
 selection handler):
 
@@ -115,6 +143,36 @@ two-word alias stored per app; tap it to choose another. Board feedback includes
 the alias in its feedback text, including when a recording is recovered. Aliases
 are generated locally and may collide across devices; globally unique names would
 require an API to reserve them.
+
+### Proposed bug and comment API
+
+These endpoints are **not implemented by the SDK**; they must be implemented by
+the FeatureBerry backend. All requests use HTTPS and the public `X-Api-Key`
+header. Authenticated requests additionally send `Authorization: Bearer <token>`.
+JSON fields use camelCase. Successful writes may return any 2xx status.
+
+| Method and path | Request | Required response |
+| --- | --- | --- |
+| `POST /api/sdk/v1/auth/apple` | `{ "appShortName": "...", "identityToken": "...", "nonce": "..." }` | `{ "accessToken": "...", "email": "...", "expiresIn": 3600 }`; `expiresIn` is a positive number of seconds. |
+| `GET /api/sdk/v1/bugs?appShortName=...` | Bearer token | `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1 }] }`; normal roadmap fields such as `description`, `status`, and `horizon` may also be returned. |
+| `POST /api/sdk/v1/feature-suggestions` | Bearer token and `{ "appShortName": "...", "email": "...", "featureName": "...", "description": "...", "isBug": true }`; description is optional. | 2xx. Associate the bug with the authenticated user, not the supplied email. Preserve the existing unauthenticated suggestion behavior for non-bug requests. |
+| `GET /api/sdk/v1/features/{id}/comments?appShortName=...` | Bearer token for a bug; public SDK key for other features | `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }`. Return the complete thread in chronological order. |
+| `POST /api/sdk/v1/features/{id}/comments` | Bearer token and `{ "body": "..." }` | 2xx. The backend derives the author and role from the session. |
+| `POST /api/sdk/v1/features/{id}/comments/read` | Bearer token and `{ "lastAdminCommentId": 8 }` | 2xx. Mark admin comments read through this ID for this user, without marking later comments read. |
+
+The backend must validate the Apple token's signature, issuer, audience,
+expiration, and nonce (the SHA-256 hash of the supplied raw nonce), prevent
+replay, and issue a scoped, expiring session. Return 401 for an expired or
+invalid session. The `email` in the auth response must come from the verified
+identity or its server-side account; Apple may not return an email again on
+later sign-ins. Scope every lookup and write to the app and authenticated user.
+Only the reporter and admins may access a bug or its comments, and the bug-list
+endpoint must return only the authenticated reporter's bugs. The public roadmap
+endpoint must not expose private bugs. Other feature
+comments are visible to app users; only authenticated users can add comments.
+Unread counts and read markers must be stored per user on the server so they
+follow the user across devices. Do not rely on an email, `isBug`, author role,
+or feature ID supplied by the client for authorization.
 
 ## Feature flags and testing mode
 
@@ -172,8 +230,12 @@ when its status is `Testing`, regardless of the user's opt-in. `.LiveOrUserIsTes
 is true for shipped features, or for testing features when the user has opted in.
 The app controls `FeatureBerry.userIsTesting`; starting a configured test session
 also enables it. Configuring the SDK, backgrounding, and finishing a session do
-not change it. The value is not persisted across app launches. For example, the
-provided settings button delegates the choice to the app:
+not change it. The setting defaults to `false` and is stored on the device across
+app launches. The Feature Board and What's New toggles use the same setting as
+the app, so a change in any of them updates the others. Read or set
+`FeatureBerry.userIsTesting` on the main actor; `FeatureBerry.isTestingSessionEnabled`
+is a read-only alias. For example, the provided settings button delegates the
+choice to the app:
 
 ```swift
 FeatureBerryTestingSettings(tint: .pink) {
@@ -235,6 +297,11 @@ struct CheckoutFeatureView: View {
                 print("Unable to refresh feature: \(error)")
             }
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: FeatureBerry.userIsTestingChangedNotification
+        )) { _ in
+            updateFeature()
+        }
     }
 
     @MainActor private func updateFeature() {
@@ -243,9 +310,11 @@ struct CheckoutFeatureView: View {
 }
 ```
 
-If testing mode can change elsewhere, use `FeatureBerry.onUserIsTestingChanged`
-to refresh the appropriate UI. It is a single, app-wide callback on the main
-actor; assigning the same value again does not call it. Clear or replace it
+If testing mode can change elsewhere, observe
+`FeatureBerry.userIsTestingChangedNotification` as above to refresh multiple
+views, or use `FeatureBerry.onUserIsTestingChanged` for a single app-wide
+callback. Both are delivered on the main actor after the new value is stored;
+assigning the same value again does not notify. Clear or replace the callback
 when no longer needed. Flag status changes themselves do not automatically
 notify SwiftUI or UIKit; update the UI after an explicit refresh.
 
