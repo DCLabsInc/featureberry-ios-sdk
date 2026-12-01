@@ -110,10 +110,10 @@ private struct WhatsNewView: View {
                     Divider()
                     featureSection("Now testing", status: "Testing")
                     if release.features.contains(where: { $0.status == "Testing" }) {
-                        Toggle("Show test features", isOn: $testingEnabled)
-                            .onChange(of: testingEnabled) { _, value in
-                                FeatureBerry.userIsTesting = value
-                            }
+                        Toggle("Show test features", isOn: Binding(
+                            get: { testingEnabled },
+                            set: { testingEnabled = $0; FeatureBerry.userIsTesting = $0 }
+                        ))
                             .tint(.pink)
                     }
                     Button("Continue") { showReviews = true }

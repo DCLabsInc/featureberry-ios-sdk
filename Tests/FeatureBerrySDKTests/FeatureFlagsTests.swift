@@ -177,7 +177,11 @@ private final class NotificationCounter: @unchecked Sendable {
         ) { _ in
             notifications.increment()
         }
-        FeatureBerry.onUserIsTestingChanged = { changes.append($0) }
+        FeatureBerry.onUserIsTestingChanged = { value in
+            changes.append(value)
+            #expect(FeatureBerry.userIsTesting == value)
+            #expect(UserDefaults.standard.bool(forKey: FeatureBerry.userIsTestingDefaultsKey) == value)
+        }
         defer {
             FeatureBerry.onUserIsTestingChanged = nil
             NotificationCenter.default.removeObserver(observer)
@@ -191,6 +195,36 @@ private final class NotificationCounter: @unchecked Sendable {
         #expect(!FeatureBerry.isTestingSessionEnabled)
         #expect(changes == [true, false])
         #expect(notifications.count == 2)
+    }
+
+    @Test func testingModeIsStoredAndRestoredFromUserDefaults() {
+        let defaults = UserDefaults.standard
+        let key = FeatureBerry.userIsTestingDefaultsKey
+        let previousValue = defaults.object(forKey: key)
+        let previousCallback = FeatureBerry.onUserIsTestingChanged
+        FeatureBerry.onUserIsTestingChanged = nil
+        defer {
+            if let previousValue {
+                defaults.set(previousValue, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+            FeatureBerry.onUserIsTestingChanged = previousCallback
+        }
+
+        defaults.removeObject(forKey: key)
+        #expect(!FeatureBerry.userIsTesting)
+
+        FeatureBerry.userIsTesting = true
+        #expect(defaults.object(forKey: key) as? Bool == true)
+
+        defaults.set(false, forKey: key)
+        #expect(!FeatureBerry.userIsTesting)
+        defaults.set(true, forKey: key)
+        #expect(FeatureBerry.userIsTesting)
+
+        FeatureBerry.userIsTesting = false
+        #expect(defaults.object(forKey: key) as? Bool == false)
     }
 
     @Test func expiredHorizonCacheDoesNotEnableAFlag() {

@@ -185,6 +185,8 @@ public enum FeatureBerry {
     public static let featuresCacheDuration: TimeInterval = 12 * 60
     private static let whatsNewVersionDefaultsKey = "com.featureberry.sdk.whatsNewVersion"
     private static let whatsNewPresentationDefaultsKey = "com.featureberry.sdk.whatsNewPresentedVersion"
+    static let userIsTestingDefaultsKey = "com.featureberry.sdk.userIsTesting"
+    static let configurationChangedNotification = Notification.Name("FeatureBerry.configurationChanged")
 
     static var client: FeatureBerryFeatureClient?
     private static var horizons: [String: CachedHorizon] = [:]
@@ -192,17 +194,19 @@ public enum FeatureBerry {
     private static var features: CachedFeatures?
     private static var isFetchingWhatsNewData = false
     static var isPresentingWhatsNew = false
-    static let userIsTestingChangedNotification = Notification.Name("FeatureBerry.userIsTestingChanged")
+    /// Posted on the main actor after the user's testing mode changes.
+    public static let userIsTestingChangedNotification = Notification.Name("FeatureBerry.userIsTestingChanged")
     /// Called on the main actor when the user's testing mode changes.
     public static var onUserIsTestingChanged: ((Bool) -> Void)?
 
-    /// Whether the user has opted in to testing features for this app session.
-    public static var userIsTesting = false {
-        didSet {
-            if userIsTesting != oldValue {
-                NotificationCenter.default.post(name: userIsTestingChangedNotification, object: nil)
-                onUserIsTestingChanged?(userIsTesting)
-            }
+    /// Whether the user has opted in to testing features, persisted on this device across app launches.
+    public static var userIsTesting: Bool {
+        get { UserDefaults.standard.bool(forKey: userIsTestingDefaultsKey) }
+        set {
+            guard newValue != userIsTesting else { return }
+            UserDefaults.standard.set(newValue, forKey: userIsTestingDefaultsKey)
+            NotificationCenter.default.post(name: userIsTestingChangedNotification, object: nil)
+            onUserIsTestingChanged?(newValue)
         }
     }
 
@@ -219,6 +223,7 @@ public enum FeatureBerry {
         pendingHorizonRequests.removeAll()
         features = nil
         client = FeatureBerryFeatureClient(apiKey: apiKey, appShortName: appShortName, baseURL: baseURL)
+        NotificationCenter.default.post(name: configurationChangedNotification, object: nil)
         Task { try? await refreshFeatures() }
     }
 

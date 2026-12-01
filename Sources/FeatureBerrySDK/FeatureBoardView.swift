@@ -1,7 +1,187 @@
 #if canImport(SwiftUI) && canImport(UIKit) && canImport(AuthenticationServices) && canImport(ReplayKit)
 import AuthenticationServices
+import Combine
+import Observation
 import SwiftUI
 import UIKit
+
+/// Shared state and actions for the drop-in Feature Board settings section.
+@MainActor
+@Observable
+public final class FeatureBoardSDK {
+    public static let shared = FeatureBoardSDK()
+
+    private var testingMode = FeatureBerry.userIsTesting
+    public var isTestMode: Bool {
+        get { testingMode }
+        set { FeatureBerry.userIsTesting = newValue }
+    }
+    public private(set) var featureRequestCount = 0
+    public private(set) var testFeatureCount = 0
+    public private(set) var errorMessage: String?
+
+    enum Destination: String, Identifiable {
+        case reportBug, featureRequests, testFeatures
+        var id: String { rawValue }
+    }
+    var destination: Destination?
+    @ObservationIgnored private var testingObserver: AnyCancellable?
+    @ObservationIgnored private var requestGeneration = 0
+    @ObservationIgnored private var countsConfiguration: FeatureBoardConfiguration?
+
+    private init() {
+        testingObserver = NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.testingMode = FeatureBerry.userIsTesting
+                }
+            }
+    }
+
+    public func openReportBug() { open(.reportBug) }
+    public func openFeatureRequests() { open(.featureRequests) }
+    public func openTestFeatures() { open(.testFeatures) }
+
+    private func open(_ destination: Destination) {
+        guard Self.configuration != nil else {
+            errorMessage = FeatureBerryError.featureFlagsNotConfigured.localizedDescription
+            return
+        }
+        self.destination = destination
+    }
+
+    fileprivate static var configuration: FeatureBoardConfiguration? {
+        guard let client = FeatureBerry.client else { return nil }
+        return FeatureBoardConfiguration(
+            appShortName: client.appShortName, apiKey: client.apiKey, baseURL: client.baseURL)
+    }
+
+    /// Refreshes the counts from the roadmap. Errors are exposed in `errorMessage`.
+    public func refreshCounts() async {
+        requestGeneration += 1
+        let generation = requestGeneration
+        guard let configuration = Self.configuration else {
+            featureRequestCount = 0
+            testFeatureCount = 0
+            countsConfiguration = nil
+            errorMessage = FeatureBerryError.featureFlagsNotConfigured.localizedDescription
+            return
+        }
+        if countsConfiguration != configuration {
+            featureRequestCount = 0
+            testFeatureCount = 0
+            countsConfiguration = configuration
+        }
+        do {
+            let response = try await FeatureBoardClient(configuration: configuration).fetchFeatures()
+            guard !Task.isCancelled, generation == requestGeneration, Self.configuration == configuration else { return }
+            updateCounts(response, configuration: configuration)
+            errorMessage = nil
+        } catch {
+            guard !Task.isCancelled, generation == requestGeneration, Self.configuration == configuration else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func updateCounts(_ response: FeatureBerryRoadmapResponse, configuration: FeatureBoardConfiguration) {
+        guard Self.configuration == configuration else { return }
+        requestGeneration += 1
+        countsConfiguration = configuration
+        featureRequestCount = response.features.filter { !$0.isBug && $0.boardTab == .open }.count
+        testFeatureCount = response.features.filter { !$0.isBug && $0.boardTab == .testing }.count
+    }
+
+    fileprivate func clearError() { errorMessage = nil }
+}
+
+/// A native settings section for reporting bugs and opening the Feature Board.
+@MainActor
+public struct FeatureBoardSettingsSection: View {
+    private let title: String
+    @State private var sdk = FeatureBoardSDK.shared
+
+    public init(title: String = "XXX") {
+        self.title = title
+    }
+
+    public var body: some View {
+        @Bindable var sdk = sdk
+        Section(title) {
+            FeatureBoardSettingsRow(title: "Report a bug", systemImage: "ladybug", count: nil) {
+                sdk.openReportBug()
+            }
+            FeatureBoardSettingsRow(title: "Feature requests", systemImage: "lightbulb", count: sdk.featureRequestCount) {
+                sdk.openFeatureRequests()
+            }
+            FeatureBoardSettingsRow(
+                title: sdk.isTestMode ? "Testing new features" : "Test new features",
+                systemImage: sdk.isTestMode ? "flask.fill" : "flask",
+                count: sdk.testFeatureCount
+            ) {
+                sdk.openTestFeatures()
+            }
+        }
+        .task { await sdk.refreshCounts() }
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
+            Task { await sdk.refreshCounts() }
+        }
+        .sheet(item: $sdk.destination, onDismiss: {
+            Task { await sdk.refreshCounts() }
+        }) { destination in
+            if let configuration = FeatureBoardSDK.configuration {
+                Group {
+                    if destination == .reportBug {
+                        FeatureBoardBugReportsView(configuration: configuration)
+                    } else {
+                        FeatureBoardView(
+                            appShortName: configuration.appShortName,
+                            apiKey: configuration.apiKey,
+                            baseURL: configuration.baseURL,
+                            initialTab: destination == .testFeatures ? .testing : .open)
+                    }
+                }
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            } else {
+                Text(FeatureBerryError.featureFlagsNotConfigured.localizedDescription)
+            }
+        }
+        .alert("Feature Board", isPresented: Binding(
+            get: { sdk.errorMessage != nil },
+            set: { if !$0 { sdk.clearError() } }
+        )) {
+            Button("OK") { sdk.clearError() }
+        } message: {
+            Text(sdk.errorMessage ?? "")
+        }
+    }
+}
+
+@MainActor
+private struct FeatureBoardSettingsRow: View {
+    let title: String
+    let systemImage: String
+    let count: Int?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: systemImage)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if let count, count > 0 {
+                    Text("\(count)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+}
 
 /// A button that presents the FeatureBerry roadmap as a native sheet.
 @MainActor
@@ -114,7 +294,7 @@ private struct FeatureBoardView: View {
     @State private var navigationPath: [Int] = []
     @State private var userIsTesting = FeatureBerry.userIsTesting
     @State private var isLoading = true
-    @State private var isShowingSuggestion = false
+    @State private var isShowingSuggestion: Bool
     @State private var isShowingSignIn = false
     @State private var suggestionName = ""
     @State private var suggestionDescription = ""
@@ -136,6 +316,7 @@ private struct FeatureBoardView: View {
         self.baseURL = baseURL
         self.recordingContext = recordingContext
         _selectedTab = State(initialValue: initialTab.boardTab)
+        _isShowingSuggestion = State(initialValue: false)
         _email = AppStorage(wrappedValue: "", "featureberry.email.\(appShortName)")
         _testerName = AppStorage(wrappedValue: "", "featureberry.testerName.\(appShortName)")
     }
@@ -146,7 +327,7 @@ private struct FeatureBoardView: View {
     }
 
     private var features: [FeatureBerryRoadmapFeature] {
-        response?.features.filter { $0.boardTab == selectedTab } ?? []
+        response?.features.filter { !$0.isBug && $0.boardTab == selectedTab } ?? []
     }
 
     var body: some View {
@@ -348,7 +529,7 @@ private struct FeatureBoardView: View {
     }
 
     private func count(_ tab: FeatureBoardTab) -> Int {
-        response?.features.filter { $0.boardTab == tab }.count ?? 0
+        response?.features.filter { !$0.isBug && $0.boardTab == tab }.count ?? 0
     }
 
     private func loadReachedFeatures() {
@@ -369,6 +550,10 @@ private struct FeatureBoardView: View {
         defer { isLoading = false }
         do {
             response = try await client.fetchFeatures()
+            if let response {
+                FeatureBoardSDK.shared.updateCounts(response, configuration: FeatureBoardConfiguration(
+                    appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
+            }
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -430,7 +615,7 @@ private struct FeatureBoardView: View {
 }
 
 @MainActor
-private struct FeatureBoardDetail: View {
+struct FeatureBoardDetail: View {
     let feature: FeatureBerryRoadmapFeature
     let appShortName: String
     let apiKey: String
@@ -440,6 +625,7 @@ private struct FeatureBoardDetail: View {
     let hasReached: Bool
     let onRecordingStarted: () -> Void
     let onTested: (String, String) -> Void
+    let authentication: FeatureBoardAuthentication?
 
     @State private var feedback = ""
     @State private var addVideo = false
@@ -448,6 +634,24 @@ private struct FeatureBoardDetail: View {
     @State private var isSubmitting = false
     @State private var message: String?
     @ObservedObject private var sessionManager = FeatureBerrySessionManager.shared
+
+    init(
+        feature: FeatureBerryRoadmapFeature, appShortName: String, apiKey: String, baseURL: URL,
+        email: String, testerName: String, hasReached: Bool,
+        onRecordingStarted: @escaping () -> Void, onTested: @escaping (String, String) -> Void,
+        authentication: FeatureBoardAuthentication? = nil
+    ) {
+        self.feature = feature
+        self.appShortName = appShortName
+        self.apiKey = apiKey
+        self.baseURL = baseURL
+        self.email = email
+        self.testerName = testerName
+        self.hasReached = hasReached
+        self.onRecordingStarted = onRecordingStarted
+        self.onTested = onTested
+        self.authentication = authentication
+    }
 
     private var codeword: String {
         feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -482,7 +686,7 @@ private struct FeatureBoardDetail: View {
                 if let priority = feature.priority { LabeledContent("Priority", value: String(priority)) }
                 LabeledContent("Votes", value: String(feature.voteCount))
             }
-            if feature.boardTab == .testing || pendingRecording != nil {
+            if !feature.isBug && (feature.boardTab == .testing || pendingRecording != nil) {
                 Section("Feedback") {
                     TextField("Share your feedback", text: $feedback, axis: .vertical)
                         .lineLimit(4...8)
@@ -491,6 +695,13 @@ private struct FeatureBoardDetail: View {
                         Text("Feedback was submitted. Retry to finish uploading the video.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    }
+                    if feature.id > 0 {
+                        FeatureBoardCommentsSection(
+                            featureID: feature.id, isBug: feature.isBug,
+                            configuration: FeatureBoardConfiguration(
+                                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL),
+                            authentication: authentication)
                     }
                     if pendingRecording != nil {
                         HStack {
