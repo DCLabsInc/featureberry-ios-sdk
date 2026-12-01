@@ -1,13 +1,10 @@
 #if canImport(UIKit) && canImport(ReplayKit)
-import AuthenticationServices
 import SwiftUI
 import UIKit
 
 private struct RewardBanner: View {
     let reward: SdkRewardInfo
-    let signedIn: Bool
-
-    private var accent: Color { signedIn ? .green : .pink }
+    private var accent: Color { .pink }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -31,7 +28,7 @@ private struct RewardBanner: View {
                     }
                 }
             }
-            Text(signedIn ? "Signed in. Reward pending." : "Sign in for reward")
+            Text("Rewards are associated with your tester identity.")
                 .font(.subheadline.weight(.semibold))
         }
         .padding()
@@ -87,8 +84,8 @@ struct SessionConfirmationView: View {
                     .accessibilityLabel("Close")
                 }
                 if let reward {
-                    RewardBanner(reward: reward, signedIn: false)
-                    Text("Record your session to earn the reward: \(reward.description). Then sign in with Apple when you submit your test result to get your reward instructions.")
+                    RewardBanner(reward: reward)
+                    Text("Record your session and submit your test result using your tester identity.")
                 } else {
                     Text("Test session recording")
                         .font(.title2.weight(.semibold))
@@ -121,16 +118,12 @@ struct SessionConfirmationView: View {
 }
 
 struct ChecklistMenuView: View {
-    private static let appleEmailDefaultsKey = "com.featureberry.sdk.testerEmail"
-
     let test: FeatureBerryTest
     @ObservedObject var sessionManager: FeatureBerrySessionManager
     var initialFeedback = ""
-    let onSubmit: (String?, String, String, [String]) async throws -> Void
+    let onSubmit: (String?, String, [String]) async throws -> Void
 
-    @State private var testerEmail = UserDefaults.standard.string(forKey: Self.appleEmailDefaultsKey) ?? ""
-    @State private var isSignedIn = !(UserDefaults.standard.string(forKey: Self.appleEmailDefaultsKey) ?? "").isEmpty
-    @State private var signInError: String?
+    @State private var testerName = ""
     @State private var feedback: String
     @State private var isSubmitting = false
     @State private var isCancelling = false
@@ -144,7 +137,7 @@ struct ChecklistMenuView: View {
         test: FeatureBerryTest,
         sessionManager: FeatureBerrySessionManager,
         initialFeedback: String = "",
-        onSubmit: @escaping (String?, String, String, [String]) async throws -> Void
+        onSubmit: @escaping (String?, String, [String]) async throws -> Void
     ) {
         self.test = test
         self.sessionManager = sessionManager
@@ -158,7 +151,7 @@ struct ChecklistMenuView: View {
             ScrollView {
             VStack(spacing: 12) {
                 if let reward = test.reward {
-                    RewardBanner(reward: reward, signedIn: isSignedIn)
+                    RewardBanner(reward: reward)
                     .padding(.horizontal)
                     .onTapGesture { feedbackIsFocused = false }
                 }
@@ -181,61 +174,10 @@ struct ChecklistMenuView: View {
                 }
                 .simultaneousGesture(TapGesture().onEnded { feedbackIsFocused = false })
 
-                if isSignedIn {
-                    Button {
-                        testerEmail = ""
-                        isSignedIn = false
-                        signInError = nil
-                        UserDefaults.standard.removeObject(forKey: Self.appleEmailDefaultsKey)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "apple.logo")
-                            Text("Signed in as \(testerEmail)")
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal)
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    SignInWithAppleButton(.signIn) { request in
-                        feedbackIsFocused = false
-                        request.requestedScopes = [.email]
-                    } onCompletion: { result in
-                        switch result {
-                        case .success(let authorization):
-                            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
-                                  let email = AppleSignInEmail.resolve(
-                                    credentialEmail: credential.email,
-                                    identityToken: credential.identityToken
-                                  )
-                            else {
-                                isSignedIn = false
-                                signInError = "Apple sign-in succeeded, but no email was provided. Please try again."
-                                return
-                            }
-                            testerEmail = email
-                            isSignedIn = true
-                            UserDefaults.standard.set(email, forKey: Self.appleEmailDefaultsKey)
-                            signInError = nil
-                        case .failure(let error):
-                            if let authorizationError = error as? ASAuthorizationError,
-                               authorizationError.code == .unknown {
-                                signInError = "Sign in with Apple failed. Check that the host app has the Sign in with Apple capability enabled."
-                            } else {
-                                signInError = error.localizedDescription
-                            }
-                        }
-                    }
-                    .signInWithAppleButtonStyle(.black)
-                    .disabled(test.reward?.hasNoCodesLeft == true)
-                    .frame(height: 44)
-                    .padding(.horizontal)
-                }
-
-                if let signInError {
-                    Text(signInError)
-                        .foregroundStyle(.red)
-                        .font(.caption)
+                if !testerName.isEmpty {
+                    Text("Testing as \(testerName)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
 
                 TextEditor(text: $feedback)
@@ -301,6 +243,13 @@ struct ChecklistMenuView: View {
                 .background(.bar)
             }
             .navigationTitle(test.title)
+            .task {
+                do {
+                    testerName = try FeatureBerryIdentity.current(appShortName: FeatureBerry.client?.appShortName).testerName
+                } catch {
+                    submissionError = error.localizedDescription
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .tint(.pink)
             .toolbar {
@@ -355,7 +304,6 @@ struct ChecklistMenuView: View {
                 let text = trimmed.isEmpty && outcome == "fail" ? "No feedback provided" : feedback
                 try await onSubmit(
                     outcome,
-                    testerEmail,
                     text,
                     test.checklist.filter { sessionManager.checkedChecklistItemKeys.contains($0.key) }.map(\.key))
             } catch {

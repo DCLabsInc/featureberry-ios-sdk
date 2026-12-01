@@ -38,19 +38,11 @@ enum BoardTesterName {
         "Turtle", "Whale", "Wolf", "Wombat", "Yak", "Zebra"
     ]
 
-    static func generate(excluding current: String = "") -> String {
-        generate(excluding: current, vendorIdentifier: deviceVendorIdentifier)
-    }
-
     static func generate(excluding current: String = "", vendorIdentifier: String?) -> String {
         let suffix = vendorSuffix(from: vendorIdentifier)
         let adjective = adjectives.randomElement()!
         let choices = animals.filter { adjective + $0 + suffix != current }
         return adjective + choices.randomElement()! + suffix
-    }
-
-    static func addingVendorSuffix(to name: String) -> String {
-        addingVendorSuffix(to: name, vendorIdentifier: deviceVendorIdentifier)
     }
 
     static func addingVendorSuffix(to name: String, vendorIdentifier: String?) -> String {
@@ -60,14 +52,6 @@ enum BoardTesterName {
             ? String(name.dropLast(4))
             : name
         return baseName + suffix
-    }
-
-    private static var deviceVendorIdentifier: String? {
-        #if canImport(UIKit)
-        UIDevice.current.identifierForVendor?.uuidString
-        #else
-        nil
-        #endif
     }
 
     private static func vendorSuffix(from vendorIdentifier: String?) -> String {
@@ -86,11 +70,14 @@ struct BoardRecordingContext: Codable, Sendable {
     var featureId: Int? = nil
     var featureTitle: String? = nil
     var testerName: String? = nil
+    var vendorId: String? = nil
 
-    var result: FeatureBerryTestResult {
-        let submittedFeedback = testerName.map { "Testing as \($0)\n\n\(feedback)" } ?? feedback
+    func result(identity: FeatureBerryUserIdentity) -> FeatureBerryTestResult {
+        let id = vendorId ?? identity.vendorId
+        let name = BoardTesterName.addingVendorSuffix(to: testerName ?? identity.testerName, vendorIdentifier: id)
+        let submittedFeedback = "Testing as \(name)\n\n\(feedback)"
         return FeatureBerryTestResult(
-            testType: .feature, codeword: codeword, testerEmail: email,
+            testType: .feature, codeword: codeword, vendorId: id, testerName: name,
             outcome: nil, feedback: submittedFeedback, checkedItems: [])
     }
 }
@@ -98,11 +85,11 @@ struct BoardRecordingContext: Codable, Sendable {
 struct TestedFeatures {
     let appShortName: String
     let baseURL: URL
-    let email: String
+    let vendorId: String
     var defaults: UserDefaults = .standard
 
     private var key: String {
-        let scope = [appShortName, baseURL.absoluteString, email]
+        let scope = [appShortName, baseURL.absoluteString, vendorId]
         let encoded = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? ""
         return "featureberry.testedFeatures.\(encoded)"
     }
@@ -119,11 +106,11 @@ struct TestedFeatures {
 struct ReachedFeatures {
     let appShortName: String
     let baseURL: URL
-    let testerName: String
+    let vendorId: String
     var defaults: UserDefaults = .standard
 
     private var key: String {
-        let scope = [appShortName, baseURL.absoluteString, testerName]
+        let scope = [appShortName, baseURL.absoluteString, vendorId]
         let encoded = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? ""
         return "featureberry.reachedFeatures.\(encoded)"
     }
@@ -134,6 +121,30 @@ struct ReachedFeatures {
         var values = codewords
         if reached { values.insert(codeword) } else { values.remove(codeword) }
         defaults.set(Array(values), forKey: key)
+    }
+}
+
+enum FeatureBoardProgressMigration {
+    static func migrate(
+        appShortName: String, baseURL: URL, identity: FeatureBerryUserIdentity, defaults: UserDefaults = .standard
+    ) throws {
+        let scope = [appShortName, baseURL.absoluteString, identity.vendorId]
+        let key = "featureberry.identityMigration." + (try JSONEncoder().encode(scope)).base64EncodedString()
+        guard !defaults.bool(forKey: key) else { return }
+        let reached = ReachedFeatures(
+            appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId, defaults: defaults)
+        if let oldName = defaults.string(forKey: "featureberry.testerName.\(appShortName)") {
+            let oldReached = ReachedFeatures(
+                appShortName: appShortName, baseURL: baseURL, vendorId: oldName, defaults: defaults)
+            for codeword in oldReached.codewords { reached.setReached(true, for: codeword) }
+        }
+        let tested = TestedFeatures(
+            appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId, defaults: defaults)
+        let oldEmail = defaults.string(forKey: "featureberry.email.\(appShortName)") ?? ""
+        let oldTested = TestedFeatures(
+            appShortName: appShortName, baseURL: baseURL, vendorId: oldEmail, defaults: defaults)
+        for codeword in oldTested.codewords { tested.markTested(codeword) }
+        defaults.set(true, forKey: key)
     }
 }
 
@@ -303,26 +314,20 @@ public struct FeatureBerryRoadmapResponse: Decodable, Sendable {
 public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
     public let appShortName: String
     public let apiKey: String
-    public let email: String
+    public let vendorId: String
+    public let testerName: String
     public let featureName: String
     public let description: String?
     public let isBug: Bool
 
     public init(
-        appShortName: String, apiKey: String, email: String, featureName: String, description: String? = nil
-    ) {
-        self.init(
-            appShortName: appShortName, apiKey: apiKey, email: email, featureName: featureName,
-            description: description, isBug: false)
-    }
-
-    public init(
-        appShortName: String, apiKey: String, email: String, featureName: String,
-        description: String? = nil, isBug: Bool
+        appShortName: String, apiKey: String, vendorId: String, testerName: String,
+        featureName: String, description: String? = nil, isBug: Bool = false
     ) {
         self.appShortName = appShortName
         self.apiKey = apiKey
-        self.email = email
+        self.vendorId = vendorId
+        self.testerName = testerName
         self.featureName = featureName
         self.description = description
         self.isBug = isBug
@@ -330,7 +335,8 @@ public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case appShortName
-        case email
+        case vendorId
+        case testerName
         case featureName
         case description
         case isBug
@@ -339,7 +345,8 @@ public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(appShortName, forKey: .appShortName)
-        try container.encode(email, forKey: .email)
+        try container.encode(vendorId, forKey: .vendorId)
+        try container.encode(testerName, forKey: .testerName)
         try container.encode(featureName, forKey: .featureName)
         try container.encodeIfPresent(description, forKey: .description)
         if isBug { try container.encode(true, forKey: .isBug) }
@@ -364,7 +371,12 @@ struct FeatureBoardClient: Sendable {
         self.session = session
     }
 
-    func makeFeaturesRequest() throws -> URLRequest {
+    func makeFeaturesRequest(identity: FeatureBerryUserIdentity? = nil) throws -> URLRequest {
+        if identity != nil, (configuration.baseURL.scheme?.lowercased() != "https"
+            || configuration.baseURL.host?.isEmpty != false
+            || configuration.baseURL.user != nil || configuration.baseURL.password != nil) {
+            throw FeatureBerryError.invalidURL
+        }
         guard var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false) else {
             throw FeatureBerryError.invalidURL
         }
@@ -377,6 +389,10 @@ struct FeatureBoardClient: Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let identity {
+            request.setValue(identity.vendorId, forHTTPHeaderField: "X-FeatureBerry-Vendor-Id")
+            request.setValue(identity.testerName, forHTTPHeaderField: "X-FeatureBerry-Tester-Name")
+        }
         return request
     }
 
@@ -384,17 +400,22 @@ struct FeatureBoardClient: Sendable {
         try makeV1PostRequest(path: Self.suggestionPath, body: JSONEncoder().encode(suggestion))
     }
 
-    func makeVoteRequest(email: String, codeword: String) throws -> URLRequest {
+    func makeVoteRequest(identity: FeatureBerryUserIdentity, codeword: String) throws -> URLRequest {
         guard !codeword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw FeatureBerryError.invalidURL
         }
         return try makeV1PostRequest(
             path: Self.votesPath,
-            body: JSONEncoder().encode(Vote(codeword: codeword, email: email)))
+            body: JSONEncoder().encode(Vote(
+                appShortName: configuration.appShortName, codeword: codeword,
+                vendorId: identity.vendorId, testerName: identity.testerName)))
     }
 
     private func makeV1PostRequest(path: String, body: Data) throws -> URLRequest {
-        guard var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false) else {
+        guard configuration.baseURL.scheme?.lowercased() == "https",
+              configuration.baseURL.host?.isEmpty == false,
+              configuration.baseURL.user == nil, configuration.baseURL.password == nil,
+              var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false) else {
             throw FeatureBerryError.invalidURL
         }
         components.path = path
@@ -409,25 +430,31 @@ struct FeatureBoardClient: Sendable {
         return request
     }
 
-    func fetchFeatures() async throws -> FeatureBerryRoadmapResponse {
-        let (data, response) = try await session.data(for: makeFeaturesRequest())
+    func fetchFeatures(identity: FeatureBerryUserIdentity? = nil) async throws -> FeatureBerryRoadmapResponse {
+        let request = try makeFeaturesRequest(identity: identity)
+        let (data, response) = try await session.data(
+            for: request, delegate: identity == nil ? nil : FeatureBoardNoRedirectDelegate.shared)
         try Self.validate(response: response, data: data)
         return try JSONDecoder().decode(FeatureBerryRoadmapResponse.self, from: data)
     }
 
     func suggest(_ suggestion: FeatureBerryFeatureSuggestion) async throws {
-        let (data, response) = try await session.data(for: makeSuggestionRequest(suggestion))
+        let (data, response) = try await session.data(
+            for: makeSuggestionRequest(suggestion), delegate: FeatureBoardNoRedirectDelegate.shared)
         try Self.validate(response: response, data: data)
     }
 
-    func vote(email: String, codeword: String) async throws {
-        let (data, response) = try await session.data(for: makeVoteRequest(email: email, codeword: codeword))
+    func vote(identity: FeatureBerryUserIdentity, codeword: String) async throws {
+        let (data, response) = try await session.data(
+            for: makeVoteRequest(identity: identity, codeword: codeword), delegate: FeatureBoardNoRedirectDelegate.shared)
         try Self.validate(response: response, data: data)
     }
 
     private struct Vote: Encodable {
+        let appShortName: String
         let codeword: String
-        let email: String
+        let vendorId: String
+        let testerName: String
     }
 
     private static func validate(response: URLResponse, data: Data) throws {

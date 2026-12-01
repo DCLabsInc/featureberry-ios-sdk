@@ -51,7 +51,6 @@ private struct FloatingStopButton: View {
 
 /// A window that only intercepts touches that land on its button.
 final class PassthroughWindow: UIWindow {
-    // Becomes key while the menu is up so Sign in with Apple gets a valid presentation anchor.
     override var canBecomeKey: Bool { true }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

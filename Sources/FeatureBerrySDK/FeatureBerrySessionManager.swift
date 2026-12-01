@@ -322,8 +322,10 @@ public final class FeatureBerrySessionManager: ObservableObject {
         let size = pendingVideoURL.map(RecordingLimits.fileSize(at:)) ?? 0
         let tooLarge = RecordingLimits.exceedsUploadLimit(fileSize: size)
         if context.testRecordId == nil {
+            let identity = try FeatureBerryIdentity.current(appShortName: context.appShortName)
             let telemetry = await FeatureBerryDeviceTelemetry.collect()
-            let data = try await client.send(request: client.makeResultRequest(context.result, telemetry: telemetry))
+            let data = try await client.send(request: client.makeResultRequest(
+                context.result(identity: identity), telemetry: telemetry))
             context.testRecordId = try JSONDecoder().decode(FeatureBerryClient.TestResultResponse.self, from: data).testRecordId
             boardContext = context
             CrashReporter.updateBoardContext(context)
@@ -509,12 +511,14 @@ public final class FeatureBerrySessionManager: ObservableObject {
         }
         guard !isCancelling, menuController == nil, let presenter = overlay?.presenter else { return }
         guard let test = currentTest else { return }
-        let view = ChecklistMenuView(test: test, sessionManager: self, initialFeedback: initialFeedback) { [weak self] outcome, email, feedback, checkedItems in
+        let view = ChecklistMenuView(test: test, sessionManager: self, initialFeedback: initialFeedback) { [weak self] outcome, feedback, checkedItems in
             guard let self, let configuration = self.configuration else { return }
+            let identity = try FeatureBerryIdentity.current(appShortName: FeatureBerry.client?.appShortName)
             let result = FeatureBerryTestResult(
                 testType: configuration.testType,
                 codeword: configuration.codeword,
-                testerEmail: email,
+                vendorId: identity.vendorId,
+                testerName: identity.testerName,
                 outcome: outcome,
                 feedback: feedback,
                 checkedItems: checkedItems)

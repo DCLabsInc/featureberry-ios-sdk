@@ -1,5 +1,4 @@
-#if canImport(SwiftUI) && canImport(UIKit) && canImport(AuthenticationServices) && canImport(ReplayKit)
-import AuthenticationServices
+#if canImport(SwiftUI) && canImport(UIKit) && canImport(ReplayKit)
 import Combine
 import Observation
 import SwiftUI
@@ -295,12 +294,9 @@ private struct FeatureBoardView: View {
     @State private var userIsTesting = FeatureBerry.userIsTesting
     @State private var isLoading = true
     @State private var isShowingSuggestion: Bool
-    @State private var isShowingSignIn = false
     @State private var suggestionName = ""
     @State private var suggestionDescription = ""
-    @AppStorage private var email: String
     @AppStorage private var testerName: String
-    @State private var pendingAction: PendingAction?
     @State private var votedCodewords: Set<String> = []
     @State private var testedCodewords: Set<String> = []
     @State private var reachedCodewords: Set<String> = []
@@ -317,8 +313,7 @@ private struct FeatureBoardView: View {
         self.recordingContext = recordingContext
         _selectedTab = State(initialValue: initialTab.boardTab)
         _isShowingSuggestion = State(initialValue: false)
-        _email = AppStorage(wrappedValue: "", "featureberry.email.\(appShortName)")
-        _testerName = AppStorage(wrappedValue: "", "featureberry.testerName.\(appShortName)")
+        _testerName = AppStorage(wrappedValue: "", FeatureBerryIdentity.usernameKey)
     }
 
     private var client: FeatureBoardClient {
@@ -404,26 +399,23 @@ private struct FeatureBoardView: View {
                     ?? response?.features.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
                         feature: feature, appShortName: appShortName, apiKey: apiKey,
-                        baseURL: baseURL, email: email, testerName: testerName,
+                        baseURL: baseURL,
                         hasReached: reachedCodewords.contains(
                             feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
                         onRecordingStarted: { dismiss() },
-                        onTested: { codeword, testerEmail in
-                            let store = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: testerEmail)
+                        onTested: { codeword, vendorId in
+                            let store = TestedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: vendorId)
                             store.markTested(codeword)
-                            if testerEmail == email { testedCodewords = store.codewords }
+                            testedCodewords = store.codewords
                         })
                 }
             }
         }
         .task {
             userIsTesting = FeatureBerry.userIsTesting
-            if testerName.isEmpty { testerName = BoardTesterName.generate() }
-            else { testerName = BoardTesterName.addingVendorSuffix(to: testerName) }
-            loadReachedFeatures()
+            loadIdentityAndProgress()
             await FeatureBerrySessionManager.shared.recoverBoardSession(
                 appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
-            testedCodewords = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: email).codewords
             await loadFeatures()
             let context = recordingContext ?? FeatureBerrySessionManager.shared.boardContext
             if let context, context.appShortName == appShortName, context.baseURL == baseURL,
@@ -438,10 +430,6 @@ private struct FeatureBoardView: View {
                 navigationPath = [feature.id]
             }
         }
-        .onChange(of: email) { _, value in
-            testedCodewords = TestedFeatures(appShortName: appShortName, baseURL: baseURL, email: value).codewords
-        }
-        .onChange(of: testerName) { _, _ in loadReachedFeatures() }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
             userIsTesting = FeatureBerry.userIsTesting
         }
@@ -449,15 +437,6 @@ private struct FeatureBoardView: View {
             suggestionForm
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $isShowingSignIn) {
-            FeatureBoardSignIn { authorizedEmail in
-                email = authorizedEmail
-                isShowingSignIn = false
-                Task { await performPendingAction() }
-            }
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
         }
         .alert("Feature Board", isPresented: Binding(
             get: { errorMessage != nil || statusMessage != nil },
@@ -489,7 +468,13 @@ private struct FeatureBoardView: View {
         HStack {
             Text(prefix)
             Button {
-                testerName = BoardTesterName.generate(excluding: testerName)
+                do {
+                    let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+                    testerName = BoardTesterName.generate(
+                        excluding: testerName, vendorIdentifier: identity.vendorId)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
             } label: {
                 Text(testerName).underline()
             }
@@ -532,24 +517,38 @@ private struct FeatureBoardView: View {
         response?.features.filter { !$0.isBug && $0.boardTab == tab }.count ?? 0
     }
 
-    private func loadReachedFeatures() {
-        reachedCodewords = ReachedFeatures(
-            appShortName: appShortName, baseURL: baseURL, testerName: testerName).codewords
+    private func loadIdentityAndProgress() {
+        do {
+            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+            let reached = ReachedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
+            let tested = TestedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
+            try FeatureBoardProgressMigration.migrate(appShortName: appShortName, baseURL: baseURL, identity: identity)
+            reachedCodewords = reached.codewords
+            testedCodewords = tested.codewords
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func toggleReached(_ feature: FeatureBerryRoadmapFeature) {
         guard let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines),
               !codeword.isEmpty else { return }
-        let store = ReachedFeatures(appShortName: appShortName, baseURL: baseURL, testerName: testerName)
-        store.setReached(!reachedCodewords.contains(codeword), for: codeword)
-        reachedCodewords = store.codewords
+        do {
+            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+            let store = ReachedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
+            store.setReached(!reachedCodewords.contains(codeword), for: codeword)
+            reachedCodewords = store.codewords
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func loadFeatures() async {
         isLoading = true
         defer { isLoading = false }
         do {
-            response = try await client.fetchFeatures()
+            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+            response = try await client.fetchFeatures(identity: identity)
             if let response {
                 FeatureBoardSDK.shared.updateCounts(response, configuration: FeatureBoardConfiguration(
                     appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
@@ -567,33 +566,23 @@ private struct FeatureBoardView: View {
             errorMessage = "Voting is not available for this feature."
             return
         }
-        pendingAction = .vote(codeword)
-        if email.isEmpty {
-            isShowingSignIn = true
-        } else {
-            Task { await performPendingAction() }
-        }
+        Task { await performPendingAction(.vote(codeword)) }
     }
 
     private func submitSuggestion() {
         let name = suggestionName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        pendingAction = .suggest(name, suggestionDescription.trimmingCharacters(in: .whitespacesAndNewlines))
+        let action = PendingAction.suggest(name, suggestionDescription.trimmingCharacters(in: .whitespacesAndNewlines))
         isShowingSuggestion = false
-        if email.isEmpty {
-            isShowingSignIn = true
-        } else {
-            Task { await performPendingAction() }
-        }
+        Task { await performPendingAction(action) }
     }
 
-    private func performPendingAction() async {
-        guard !email.isEmpty, let pendingAction else { return }
-        self.pendingAction = nil
+    private func performPendingAction(_ pendingAction: PendingAction) async {
         do {
+            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
             switch pendingAction {
             case let .vote(codeword):
-                try await client.vote(email: email, codeword: codeword)
+                try await client.vote(identity: identity, codeword: codeword)
                 votedCodewords.insert(codeword)
                 await loadFeatures()
                 statusMessage = "Your vote has been recorded."
@@ -601,7 +590,8 @@ private struct FeatureBoardView: View {
                 try await client.suggest(FeatureBerryFeatureSuggestion(
                     appShortName: appShortName,
                     apiKey: apiKey,
-                    email: email,
+                    vendorId: identity.vendorId,
+                    testerName: identity.testerName,
                     featureName: name,
                     description: description.isEmpty ? nil : description))
                 suggestionName = ""
@@ -620,12 +610,9 @@ struct FeatureBoardDetail: View {
     let appShortName: String
     let apiKey: String
     let baseURL: URL
-    let email: String
-    let testerName: String
     let hasReached: Bool
     let onRecordingStarted: () -> Void
     let onTested: (String, String) -> Void
-    let authentication: FeatureBoardAuthentication?
 
     @State private var feedback = ""
     @State private var addVideo = false
@@ -637,30 +624,19 @@ struct FeatureBoardDetail: View {
 
     init(
         feature: FeatureBerryRoadmapFeature, appShortName: String, apiKey: String, baseURL: URL,
-        email: String, testerName: String, hasReached: Bool,
-        onRecordingStarted: @escaping () -> Void, onTested: @escaping (String, String) -> Void,
-        authentication: FeatureBoardAuthentication? = nil
+        hasReached: Bool, onRecordingStarted: @escaping () -> Void, onTested: @escaping (String, String) -> Void
     ) {
         self.feature = feature
         self.appShortName = appShortName
         self.apiKey = apiKey
         self.baseURL = baseURL
-        self.email = email
-        self.testerName = testerName
         self.hasReached = hasReached
         self.onRecordingStarted = onRecordingStarted
         self.onTested = onTested
-        self.authentication = authentication
     }
 
     private var codeword: String {
         feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    }
-
-    private var result: FeatureBerryTestResult {
-        BoardRecordingContext(
-            appShortName: appShortName, baseURL: baseURL, codeword: codeword,
-            email: email, feedback: feedback, testerName: testerName).result
     }
 
     private var pendingRecording: BoardRecordingContext? {
@@ -700,8 +676,7 @@ struct FeatureBoardDetail: View {
                         FeatureBoardCommentsSection(
                             featureID: feature.id, isBug: feature.isBug,
                             configuration: FeatureBoardConfiguration(
-                                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL),
-                            authentication: authentication)
+                                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
                     }
                     if pendingRecording != nil {
                         HStack {
@@ -717,12 +692,17 @@ struct FeatureBoardDetail: View {
                         Button("Remove video", role: .destructive) {
                             Task {
                                 let submitted = pendingRecording?.testRecordId != nil
-                                let testerEmail = pendingRecording?.email ?? email
+                                let vendorId = pendingRecording?.vendorId
                                 await sessionManager.cancelSession()
                                 if submitted {
-                                    onTested(codeword, testerEmail)
-                                    feedback = ""
-                                    message = "Your feedback was submitted without the video."
+                                    do {
+                                        let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+                                        onTested(codeword, vendorId ?? identity.vendorId)
+                                        feedback = ""
+                                        message = "Your feedback was submitted without the video."
+                                    } catch {
+                                        message = error.localizedDescription
+                                    }
                                 }
                             }
                         }
@@ -786,15 +766,20 @@ struct FeatureBoardDetail: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let testerEmail = pendingRecording?.email ?? email
+            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+            let recordingVendorId = pendingRecording?.vendorId
             if pendingRecording != nil {
                 try await sessionManager.submitBoardRecording(feedback: feedback)
             } else {
                 let client = FeatureBerryClient(configuration: .init(apiKey: apiKey, baseURL: baseURL))
                 let telemetry = await FeatureBerryDeviceTelemetry.collect()
+                let result = BoardRecordingContext(
+                    appShortName: appShortName, baseURL: baseURL, codeword: codeword,
+                    email: "", feedback: feedback, testerName: identity.testerName,
+                    vendorId: identity.vendorId).result(identity: identity)
                 try await client.submitTestResult(result, telemetry: telemetry)
             }
-            onTested(codeword, testerEmail)
+            onTested(codeword, recordingVendorId ?? identity.vendorId)
             feedback = ""
             addVideo = false
             isRecoveringRecording = false
@@ -809,9 +794,10 @@ struct FeatureBoardDetail: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
+            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
             var context = BoardRecordingContext(
                 appShortName: appShortName, baseURL: baseURL, codeword: codeword,
-                email: email, feedback: feedback, testerName: testerName)
+                email: "", feedback: feedback, testerName: identity.testerName, vendorId: identity.vendorId)
             context.featureId = feature.id
             context.featureTitle = feature.title
             try await FeatureBerrySessionManager.shared.startBoardRecording(context: context, apiKey: apiKey)
@@ -922,49 +908,6 @@ private struct FeatureBoardRow: View {
         if value.contains("testing") { return .pink }
         if value.contains("shipped") || value.contains("closed") { return .green }
         return .secondary
-    }
-}
-
-@MainActor
-private struct FeatureBoardSignIn: View {
-    let onResult: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var message: String?
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Text("Sign in to 🍓FeatureBerry")
-                .font(.title2.bold())
-            Text("Sign in with Apple to vote or submit a feature suggestion.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-            SignInWithAppleButton(.signIn) { request in
-                request.requestedScopes = [.email]
-            } onCompletion: { result in
-                switch result {
-                case let .success(authorization):
-                    guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
-                          let email = AppleSignInEmail.resolve(
-                            credentialEmail: credential.email,
-                            identityToken: credential.identityToken)
-                    else {
-                        message = "Apple did not provide an email address. Try signing in again."
-                        return
-                    }
-                    onResult(email)
-                    dismiss()
-                case let .failure(error):
-                    message = error.localizedDescription
-                }
-            }
-            .signInWithAppleButtonStyle(.black)
-            .frame(height: 50)
-            Button("Cancel") { dismiss() }
-            if let message {
-                Text(message).font(.footnote).foregroundStyle(.red)
-            }
-        }
-        .padding(24)
     }
 }
 

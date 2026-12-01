@@ -77,31 +77,43 @@ import UIKit
 }
 #endif
 
-@Suite struct AppleSignInEmailTests {
-    @Test func credentialEmailTakesPrecedence() {
-        #expect(AppleSignInEmail.resolve(credentialEmail: "tester@example.com", identityToken: nil)
-            == "tester@example.com")
+@Suite struct DeviceIdentityTests {
+    @Test func newUsernamePersistsAndTracksVendorIDSuffix() throws {
+        let suite = "DeviceIdentityTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = try FeatureBerryIdentity.resolve(
+            vendorIdentifier: "12345678-1234-1234-1234-123456789012", defaults: defaults)
+        #expect(first.testerName.hasSuffix("9012"))
+        #expect(try FeatureBerryIdentity.resolve(vendorIdentifier: first.vendorId, defaults: defaults) == first)
+        let second = try FeatureBerryIdentity.resolve(
+            vendorIdentifier: "12345678-1234-1234-1234-123456785678", defaults: defaults)
+        #expect(second.testerName == String(first.testerName.dropLast(4)) + "5678")
     }
 
-    @Test func extractsEmailFromIdentityToken() throws {
-        let payload = Data(#"{"email":"tester@example.com"}"#.utf8)
-        let encodedPayload = payload.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-        let token = Data("header.\(encodedPayload).signature".utf8)
-
-        #expect(AppleSignInEmail.resolve(credentialEmail: nil, identityToken: token)
-            == "tester@example.com")
+    @Test func usernameIsPersistedAndMigratesExistingAlias() throws {
+        let suite = "DeviceIdentityTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let vendorId = "12345678-1234-1234-1234-123456789012"
+        defaults.set("HappyBunny1234", forKey: "featureberry.testerName.sample")
+        let identity = try FeatureBerryIdentity.resolve(
+            vendorIdentifier: vendorId, appShortName: "sample", defaults: defaults)
+        #expect(identity.vendorId == vendorId)
+        #expect(identity.testerName == "HappyBunny9012")
+        #expect(try FeatureBerryIdentity.resolve(vendorIdentifier: vendorId, defaults: defaults) == identity)
     }
 
-    @Test(arguments: [
-        Data("not-a-token".utf8),
-        Data("header.%%% .signature".utf8),
-        Data("header.e30.signature".utf8)
-    ])
-    func missingOrMalformedEmailReturnsNil(identityToken: Data) {
-        #expect(AppleSignInEmail.resolve(credentialEmail: nil, identityToken: identityToken) == nil)
+    @Test func missingOrInvalidVendorIDDoesNotCreateAnIdentity() throws {
+        let suite = "DeviceIdentityTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for value in [nil, "invalid", "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"] {
+            #expect(throws: FeatureBerryIdentityError.self) {
+                try FeatureBerryIdentity.resolve(vendorIdentifier: value, defaults: defaults)
+            }
+        }
+        #expect(defaults.string(forKey: FeatureBerryIdentity.usernameKey) == nil)
     }
 }
 
@@ -148,6 +160,14 @@ import UIKit
 }
 
 @Suite struct ClientTests {
+    @Test func resultRequestRejectsInsecureURL() {
+        let client = FeatureBerryClient(configuration: .init(apiKey: "key", baseURL: URL(string: "http://example.com")!))
+        let result = FeatureBerryTestResult(
+            testType: .feature, codeword: "code", vendorId: "vendor", testerName: "Tester1234",
+            outcome: nil, feedback: "Feedback", checkedItems: [])
+        #expect(throws: FeatureBerryError.invalidURL) { try client.makeResultRequest(result) }
+    }
+
     @Test func requestUsesPortalHostPathAndApiKey() throws {
         let client = FeatureBerryClient(configuration: .init(apiKey: "k123"))
         let req = try client.makeRequest(method: "GET", path: "/tests?limit=5")
@@ -160,7 +180,7 @@ import UIKit
         let result = FeatureBerryTestResult(
             testType: .feature,
             codeword: "code",
-            testerEmail: "tester@example.com",
+            vendorId: "vendor-1", testerName: "HappyBunny9012",
             outcome: nil,
             feedback: "Feedback",
             checkedItems: [])
@@ -180,7 +200,7 @@ import UIKit
         let result = FeatureBerryTestResult(
             testType: .feature,
             codeword: "code",
-            testerEmail: "tester@example.com",
+            vendorId: "vendor-1", testerName: "HappyBunny9012",
             outcome: "Pass",
             feedback: "Feedback",
             checkedItems: [])
@@ -221,7 +241,7 @@ import UIKit
         let result = FeatureBerryTestResult(
             testType: .release,
             codeword: "code",
-            testerEmail: "tester@example.com",
+            vendorId: "vendor-1", testerName: "HappyBunny9012",
             outcome: nil,
             feedback: "Feedback",
             checkedItems: ["check-1"])
@@ -231,16 +251,18 @@ import UIKit
         #expect(json["outcome"] == nil)
     }
 
-    @Test func emptyTesterEmailUsesAnonymousAddress() throws {
+    @Test func testResultUsesVendorIdentityWithoutEmail() throws {
         let result = FeatureBerryTestResult(
             testType: .feature,
             codeword: "code",
-            testerEmail: "  \n",
+            vendorId: "vendor-1", testerName: "HappyBunny9012",
             outcome: nil,
             feedback: "Feedback",
             checkedItems: [])
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(result)) as? [String: Any])
-        #expect(json["testerEmail"] as? String == "anonymous@nowhere.com")
+        #expect(json["vendorId"] as? String == "vendor-1")
+        #expect(json["testerName"] as? String == "HappyBunny9012")
+        #expect(json["testerEmail"] == nil)
     }
 
     @Test func errorBodyDecodes() throws {

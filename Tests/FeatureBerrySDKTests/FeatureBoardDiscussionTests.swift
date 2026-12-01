@@ -5,15 +5,6 @@ import FoundationNetworking
 import Testing
 @testable import FeatureBerrySDK
 
-#if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
-private final class DiscussionMemoryStore: FeatureBoardSessionStoring {
-    var session: FeatureBoardDiscussionSession?
-    func read() throws -> FeatureBoardDiscussionSession? { session }
-    func write(_ session: FeatureBoardDiscussionSession) throws { self.session = session }
-    func clear() throws { session = nil }
-}
-#endif
-
 private struct DiscussionRecordedRequest {
     let request: URLRequest
     let body: Data?
@@ -63,9 +54,6 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         let body: String
         let status: Int
         switch (request.httpMethod, path) {
-        case ("POST", "/api/sdk/v1/auth/apple"):
-            status = 200
-            body = #"{"accessToken":"session-token","email":"user@example.com","expiresIn":3600}"#
         case ("GET", "/api/sdk/v1/bugs"):
             status = 200
             body = #"{"bugs":[{"id":4,"title":"Crash","isBug":true,"unreadAdminCommentCount":2}]}"#
@@ -93,27 +81,7 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
 }
 
 @Suite struct FeatureBoardDiscussionTests {
-    #if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
-    @Test @MainActor func signInSessionIsRestoredAndClearedOnUnauthorized() throws {
-        let configuration = FeatureBoardConfiguration(
-            appShortName: "discussion-test-\(UUID().uuidString)", apiKey: "key",
-            baseURL: URL(string: "https://example.com")!)
-        let store = DiscussionMemoryStore()
-        let auth = FeatureBoardAuthentication(configuration: configuration, store: store)
-        try auth.storeSession(FeatureBoardDiscussionSession(
-            accessToken: "test-token", email: "tester@example.com", expiresAt: Date().addingTimeInterval(3600)))
-        let restored = FeatureBoardAuthentication(configuration: configuration, store: store)
-        #expect(restored.validSession?.accessToken == "test-token")
-        _ = restored.handle(FeatureBerryError.badStatus(401))
-        #expect(FeatureBoardAuthentication(configuration: configuration, store: store).validSession == nil)
-        try auth.storeSession(FeatureBoardDiscussionSession(
-            accessToken: "expired", email: "tester@example.com", expiresAt: Date().addingTimeInterval(-1)))
-        #expect(FeatureBoardAuthentication(configuration: configuration, store: store).validSession == nil)
-        #expect(store.session == nil)
-    }
-    #endif
-
-    @Test func authenticatedBugAndCommentRequestsUseTheProposedContract() async throws {
+    @Test func bugAndCommentRequestsUseVendorIdentity() async throws {
         _ = DiscussionMockProtocol.log.take()
         let configuration = FeatureBoardConfiguration(
             appShortName: "Example", apiKey: "sdk-key", baseURL: URL(string: "https://example.com")!)
@@ -123,54 +91,49 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         defer { session.invalidateAndCancel() }
         let client = FeatureBoardDiscussionClient(configuration: configuration, session: session)
 
-        let user = try await client.authenticate(identityToken: "apple-token", nonce: "raw-nonce")
-        #expect(user.accessToken == "session-token")
-        #expect(user.email == "user@example.com")
-        #expect(user.expiresAt.timeIntervalSinceNow > 3500)
-        let bugs = try await client.fetchBugs(token: user.accessToken)
+        let identity = FeatureBerryUserIdentity(
+            vendorId: "12345678-1234-1234-1234-123456789012", testerName: "HappyBunny9012")
+        let bugs = try await client.fetchBugs(identity: identity)
         #expect(bugs.count == 1)
         #expect(bugs[0].feature.isBug)
         #expect(bugs[0].unreadAdminCommentCount == 2)
-        let comments = try await client.fetchComments(featureID: 4, token: user.accessToken)
+        let comments = try await client.fetchComments(featureID: 4, identity: identity)
         #expect(comments.count == 1)
         #expect(comments[0].isAdmin)
-        try await client.markRead(featureID: 4, lastAdminCommentID: 8, token: user.accessToken)
-        try await client.submitComment(featureID: 4, body: "Still broken", token: user.accessToken)
-        try await client.submitBug(
-            title: "Crash", description: nil, email: user.email, token: user.accessToken)
-        _ = try await client.fetchComments(featureID: 4, token: nil)
+        try await client.markRead(featureID: 4, lastAdminCommentID: 8, identity: identity)
+        try await client.submitComment(featureID: 4, body: "Still broken", identity: identity)
+        try await client.submitBug(title: "Crash", description: nil, identity: identity)
 
         let captured = DiscussionMockProtocol.log.take()
         let requests = captured.map(\.request)
-        try #require(requests.count == 7)
+        try #require(requests.count == 5)
         #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key" })
-        #expect(requests[0].value(forHTTPHeaderField: "Authorization") == nil)
-        #expect(requests[1...5].allSatisfy {
-            $0.value(forHTTPHeaderField: "Authorization") == "Bearer session-token"
+        #expect(requests.allSatisfy {
+            $0.value(forHTTPHeaderField: "X-FeatureBerry-Vendor-Id") == identity.vendorId
+                && $0.value(forHTTPHeaderField: "X-FeatureBerry-Tester-Name") == identity.testerName
+                && $0.value(forHTTPHeaderField: "Authorization") == nil
         })
-        #expect(requests[6].value(forHTTPHeaderField: "Authorization") == nil)
-        #expect(URLComponents(url: try #require(requests[1].url), resolvingAgainstBaseURL: false)?
+        #expect(URLComponents(url: try #require(requests[0].url), resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "appShortName" })?.value == "Example")
-        let authData = try #require(captured[0].body)
-        let authBody = try #require(JSONSerialization.jsonObject(with: authData) as? [String: Any])
-        #expect(authBody["identityToken"] as? String == "apple-token")
-        #expect(authBody["nonce"] as? String == "raw-nonce")
-        let readData = try #require(captured[3].body)
+        let readData = try #require(captured[2].body)
         let readBody = try #require(JSONSerialization.jsonObject(with: readData) as? [String: Any])
         #expect(readBody["lastAdminCommentId"] as? Int == 8)
-        let commentData = try #require(captured[4].body)
+        let commentData = try #require(captured[3].body)
         let commentBody = try #require(JSONSerialization.jsonObject(with: commentData) as? [String: Any])
         #expect(commentBody["body"] as? String == "Still broken")
-        let bugData = try #require(captured[5].body)
+        let bugData = try #require(captured[4].body)
         let bugBody = try #require(JSONSerialization.jsonObject(with: bugData) as? [String: Any])
         #expect(bugBody["isBug"] as? Bool == true)
         #expect(bugBody["featureName"] as? String == "Crash")
+        #expect(bugBody["vendorId"] as? String == identity.vendorId)
+        #expect(bugBody["testerName"] as? String == identity.testerName)
+        #expect(bugBody["email"] == nil)
 
         await #expect(throws: FeatureBerryError.badStatus(401)) {
-            try await client.fetchComments(featureID: 401, token: user.accessToken)
+            try await client.fetchComments(featureID: 401, identity: identity)
         }
         await #expect(throws: FeatureBerryError.badStatus(302)) {
-            try await client.fetchComments(featureID: 302, token: user.accessToken)
+            try await client.fetchComments(featureID: 302, identity: identity)
         }
     }
 
@@ -178,7 +141,7 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         let client = FeatureBoardDiscussionClient(configuration: .init(
             appShortName: "Example", apiKey: "key", baseURL: URL(string: "http://example.com")!))
         await #expect(throws: FeatureBerryError.invalidURL) {
-            try await client.fetchBugs(token: "secret")
+            try await client.fetchBugs(identity: .init(vendorId: "vendor", testerName: "Tester1234"))
         }
     }
 

@@ -63,7 +63,8 @@ public struct FeatureBerryTest: Decodable, Sendable {
 public struct FeatureBerryTestResult: Encodable, Sendable {
     public let testType: FeatureBerryTestType
     public let codeword: String
-    public let testerEmail: String
+    public let vendorId: String
+    public let testerName: String
     public let outcome: String?
     public let feedback: String
     public let checkedItems: [String]
@@ -72,11 +73,8 @@ public struct FeatureBerryTestResult: Encodable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(testType, forKey: .testType)
         try container.encode(codeword, forKey: .codeword)
-        try container.encode(
-            testerEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? "anonymous@nowhere.com"
-                : testerEmail,
-            forKey: .testerEmail)
+        try container.encode(vendorId, forKey: .vendorId)
+        try container.encode(testerName, forKey: .testerName)
         try container.encodeIfPresent(outcome, forKey: .outcome)
         try container.encode(feedback, forKey: .feedback)
         try container.encode(checkedItems, forKey: .checkedItems)
@@ -93,7 +91,8 @@ public struct FeatureBerryTestResult: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case testType
         case codeword
-        case testerEmail
+        case vendorId
+        case testerName
         case outcome
         case feedback
         case checkedItems
@@ -214,14 +213,21 @@ public struct FeatureBerryClient: Sendable {
         _ result: FeatureBerryTestResult,
         telemetry: FeatureBerryDeviceTelemetry? = nil
     ) throws -> URLRequest {
-        try makeRequest(
+        guard configuration.baseURL.scheme?.lowercased() == "https",
+              configuration.baseURL.host?.isEmpty == false,
+              configuration.baseURL.user == nil, configuration.baseURL.password == nil else {
+            throw FeatureBerryError.invalidURL
+        }
+        return try makeRequest(
             method: "POST",
             path: "/tests/results",
             body: JSONEncoder().encode(result.withTelemetry(telemetry)))
     }
 
     func send(request: URLRequest) async throws -> Data {
-        let (data, response) = try await session.data(for: request)
+        let resultRequest = request.httpMethod == "POST" && request.url?.path.hasSuffix("/tests/results") == true
+        let (data, response) = try await session.data(
+            for: request, delegate: resultRequest ? FeatureBoardNoRedirectDelegate.shared : nil)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw FeatureBerryError.make(statusCode: http.statusCode, responseBody: data)
         }

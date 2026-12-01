@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 @testable import FeatureBerrySDK
-#if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
+#if canImport(UIKit) && canImport(SwiftUI) && canImport(ReplayKit)
 import Observation
 import UIKit
 
@@ -24,11 +24,12 @@ private final class BoardObservationCounter: @unchecked Sendable {
 #endif
 
 @Suite struct FeatureBoardTests {
-    #if canImport(UIKit) && canImport(SwiftUI) && canImport(AuthenticationServices) && canImport(ReplayKit)
+    #if canImport(UIKit) && canImport(SwiftUI) && canImport(ReplayKit)
     @Test @MainActor func originalBoardEntryPointsRemainAvailableAsFunctionReferences() {
         let button = FeatureBerryFeatureBoardButton.init(appShortName:apiKey:baseURL:title:)
         let present = FeatureBerryFeatureBoard.present(from:appShortName:apiKey:baseURL:)
-        let suggestion = FeatureBerryFeatureSuggestion.init(appShortName:apiKey:email:featureName:description:)
+        let suggestion = FeatureBerryFeatureSuggestion.init(
+            appShortName:apiKey:vendorId:testerName:featureName:description:isBug:)
         _ = button
         _ = present
         _ = suggestion
@@ -108,9 +109,9 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let url = try #require(URL(string: "https://example.com"))
-        let store = ReachedFeatures(appShortName: "app", baseURL: url, testerName: "tester", defaults: defaults)
-        let otherTester = ReachedFeatures(appShortName: "app", baseURL: url, testerName: "other", defaults: defaults)
-        let otherApp = ReachedFeatures(appShortName: "other", baseURL: url, testerName: "tester", defaults: defaults)
+        let store = ReachedFeatures(appShortName: "app", baseURL: url, vendorId: "tester", defaults: defaults)
+        let otherTester = ReachedFeatures(appShortName: "app", baseURL: url, vendorId: "other", defaults: defaults)
+        let otherApp = ReachedFeatures(appShortName: "other", baseURL: url, vendorId: "tester", defaults: defaults)
         #expect(store.codewords.isEmpty)
         store.setReached(true, for: "feature")
         #expect(store.codewords == ["feature"])
@@ -173,6 +174,25 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(components.queryItems?.first(where: { $0.name == "email" }) == nil)
     }
 
+    @Test func identityRequestsRequireHTTPSAndRoadmapIncludesIdentity() throws {
+        let identity = FeatureBerryUserIdentity(vendorId: "vendor-1", testerName: "HappyBunny9012")
+        let secure = FeatureBoardClient(configuration: .init(
+            appShortName: "app", apiKey: "key", baseURL: URL(string: "https://example.com")!))
+        let request = try secure.makeFeaturesRequest(identity: identity)
+        #expect(request.value(forHTTPHeaderField: "X-FeatureBerry-Vendor-Id") == identity.vendorId)
+        #expect(request.value(forHTTPHeaderField: "X-FeatureBerry-Tester-Name") == identity.testerName)
+        let anonymous = try secure.makeFeaturesRequest()
+        #expect(anonymous.value(forHTTPHeaderField: "X-FeatureBerry-Vendor-Id") == nil)
+        let insecure = FeatureBoardClient(configuration: .init(
+            appShortName: "app", apiKey: "key", baseURL: URL(string: "http://example.com")!))
+        #expect(throws: FeatureBerryError.invalidURL) { try insecure.makeFeaturesRequest(identity: identity) }
+        #expect(throws: FeatureBerryError.invalidURL) { try insecure.makeVoteRequest(identity: identity, codeword: "x") }
+        let suggestion = FeatureBerryFeatureSuggestion(
+            appShortName: "app", apiKey: "key", vendorId: identity.vendorId, testerName: identity.testerName,
+            featureName: "Feature")
+        #expect(throws: FeatureBerryError.invalidURL) { try insecure.makeSuggestionRequest(suggestion) }
+    }
+
     @Test func suggestionRequestEncodesRequiredPayload() throws {
         let client = FeatureBoardClient(configuration: .init(
             appShortName: "StepDog",
@@ -181,7 +201,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let request = try client.makeSuggestionRequest(FeatureBerryFeatureSuggestion(
             appShortName: "StepDog",
             apiKey: "sdk-key",
-            email: "tester@example.com",
+            vendorId: "vendor-1", testerName: "HappyBunny9012",
             featureName: "Dark mode",
             description: "Use a dark theme"))
         let body = try #require(request.httpBody)
@@ -193,7 +213,9 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(json["appShortName"] as? String == "StepDog")
         #expect(json["appId"] == nil)
         #expect(json["apiKey"] == nil)
-        #expect(json["email"] as? String == "tester@example.com")
+        #expect(json["email"] == nil)
+        #expect(json["vendorId"] as? String == "vendor-1")
+        #expect(json["testerName"] as? String == "HappyBunny9012")
         #expect(json["featureName"] as? String == "Dark mode")
         #expect(json["description"] as? String == "Use a dark theme")
     }
@@ -206,7 +228,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let request = try client.makeSuggestionRequest(FeatureBerryFeatureSuggestion(
             appShortName: "StepDog",
             apiKey: "sdk-key",
-            email: "tester@example.com",
+            vendorId: "vendor-1", testerName: "HappyBunny9012",
             featureName: "Dark mode"))
         let body = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
@@ -219,7 +241,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let client = FeatureBoardClient(configuration: .init(
             appShortName: "StepDog", apiKey: "sdk-key", baseURL: URL(string: "https://example.com")!))
         let request = try client.makeSuggestionRequest(FeatureBerryFeatureSuggestion(
-            appShortName: "StepDog", apiKey: "sdk-key", email: "tester@example.com",
+            appShortName: "StepDog", apiKey: "sdk-key", vendorId: "vendor-1", testerName: "HappyBunny9012",
             featureName: "Crash on launch", description: "After tapping start", isBug: true))
         let body = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
@@ -228,12 +250,13 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(json["isBug"] as? Bool == true)
     }
 
-    @Test func voteRequestPostsCodewordAndEmailToV1Endpoint() throws {
+    @Test func voteRequestPostsCodewordAndVendorIdentityToV1Endpoint() throws {
         let client = FeatureBoardClient(configuration: .init(
             appShortName: "StepDog",
             apiKey: "sdk-key",
             baseURL: URL(string: "https://portal.featureberry.com")!))
-        let request = try client.makeVoteRequest(email: "tester@example.com", codeword: "dark-mode")
+        let identity = FeatureBerryUserIdentity(vendorId: "vendor-1", testerName: "HappyBunny9012")
+        let request = try client.makeVoteRequest(identity: identity, codeword: "dark-mode")
         let body = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
 
@@ -241,7 +264,9 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(request.url?.path == "/api/sdk/v1/feature-votes")
         #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key")
         #expect(json["codeword"] == "dark-mode")
-        #expect(json["email"] == "tester@example.com")
+        #expect(json["vendorId"] == "vendor-1")
+        #expect(json["testerName"] == "HappyBunny9012")
+        #expect(json["email"] == nil)
     }
 
     @Test func voteRequestRejectsMissingCodeword() {
@@ -251,7 +276,8 @@ private final class BoardObservationCounter: @unchecked Sendable {
             baseURL: URL(string: "https://portal.featureberry.com")!))
 
         #expect(throws: FeatureBerryError.invalidURL) {
-            try client.makeVoteRequest(email: "tester@example.com", codeword: " \n")
+            try client.makeVoteRequest(
+                identity: FeatureBerryUserIdentity(vendorId: "vendor-1", testerName: "Tester1234"), codeword: " \n")
         }
     }
 
@@ -352,7 +378,8 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let restored = try JSONDecoder().decode(
             BoardRecordingContext.self, from: JSONEncoder().encode(context))
         let client = FeatureBerryClient(configuration: .init(apiKey: "sdk-key", baseURL: restored.baseURL))
-        let request = try client.makeResultRequest(restored.result)
+        let identity = FeatureBerryUserIdentity(vendorId: "vendor-1", testerName: "HappyBunny9012")
+        let request = try client.makeResultRequest(restored.result(identity: identity))
         let body = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(restored.appShortName == "StepDog")
@@ -362,8 +389,9 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(request.url?.path == "/api/sdk/v1/tests/results")
         #expect(json["testType"] as? String == "Feature")
         #expect(json["codeword"] as? String == "dark-mode")
-        #expect(json["testerEmail"] as? String == "tester@example.com")
-        #expect(json["feedback"] as? String == "The screen flickers")
+        #expect(json["testerEmail"] == nil)
+        #expect(json["vendorId"] as? String == "vendor-1")
+        #expect(json["feedback"] as? String == "Testing as HappyBunny9012\n\nThe screen flickers")
         #expect((json["checkedItems"] as? [String]) == [])
     }
 
@@ -385,14 +413,36 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let url = URL(string: "https://portal.featureberry.com")!
-        let store = TestedFeatures(appShortName: "StepDog", baseURL: url, email: "tester", defaults: defaults)
+        let store = TestedFeatures(appShortName: "StepDog", baseURL: url, vendorId: "tester", defaults: defaults)
         #expect(store.codewords.isEmpty)
         store.markTested("dark-mode")
         store.markTested("share")
         #expect(store.codewords == ["dark-mode", "share"])
-        #expect(TestedFeatures(appShortName: "StepDog", baseURL: url, email: "other", defaults: defaults).codewords.isEmpty)
-        #expect(TestedFeatures(appShortName: "Other", baseURL: url, email: "tester", defaults: defaults).codewords.isEmpty)
-        #expect(TestedFeatures(appShortName: "StepDog", baseURL: URL(string: "https://other.example")!, email: "tester", defaults: defaults).codewords.isEmpty)
+        #expect(TestedFeatures(appShortName: "StepDog", baseURL: url, vendorId: "other", defaults: defaults).codewords.isEmpty)
+        #expect(TestedFeatures(appShortName: "Other", baseURL: url, vendorId: "tester", defaults: defaults).codewords.isEmpty)
+        #expect(TestedFeatures(appShortName: "StepDog", baseURL: URL(string: "https://other.example")!, vendorId: "tester", defaults: defaults).codewords.isEmpty)
+    }
+
+    @Test func legacyProgressMigratesOnceToVendorIdentity() throws {
+        let suite = "FeatureBoardTests.migration.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = URL(string: "https://example.com")!
+        let identity = FeatureBerryUserIdentity(vendorId: "vendor", testerName: "HappyBunny1234")
+        defaults.set("OldName1234", forKey: "featureberry.testerName.app")
+        defaults.set("old@example.com", forKey: "featureberry.email.app")
+        ReachedFeatures(appShortName: "app", baseURL: url, vendorId: "OldName1234", defaults: defaults)
+            .setReached(true, for: "reached")
+        TestedFeatures(appShortName: "app", baseURL: url, vendorId: "old@example.com", defaults: defaults)
+            .markTested("tested")
+        let reached = ReachedFeatures(appShortName: "app", baseURL: url, vendorId: identity.vendorId, defaults: defaults)
+        let tested = TestedFeatures(appShortName: "app", baseURL: url, vendorId: identity.vendorId, defaults: defaults)
+        try FeatureBoardProgressMigration.migrate(appShortName: "app", baseURL: url, identity: identity, defaults: defaults)
+        #expect(reached.codewords == ["reached"])
+        #expect(tested.codewords == ["tested"])
+        reached.setReached(false, for: "reached")
+        try FeatureBoardProgressMigration.migrate(appShortName: "app", baseURL: url, identity: identity, defaults: defaults)
+        #expect(reached.codewords.isEmpty)
     }
 
     @Test(arguments: [(0.0, "0:00"), (9.9, "0:09"), (60.0, "1:00"), (125.0, "2:05"), (-1.0, "0:00"), (Double.nan, "0:00")])
@@ -408,15 +458,19 @@ private final class BoardObservationCounter: @unchecked Sendable {
         var restored = try JSONDecoder().decode(
             BoardRecordingContext.self, from: JSONEncoder().encode(context))
         let client = FeatureBerryClient(configuration: .init(apiKey: "sdk-key", baseURL: restored.baseURL))
-        for result in [context.result, restored.result] {
+        let identity = FeatureBerryUserIdentity(
+            vendorId: "12345678-1234-1234-1234-123456789012", testerName: "NewName9012")
+        for result in [context.result(identity: identity), restored.result(identity: identity)] {
             let request = try client.makeResultRequest(result)
             let body = try #require(request.httpBody)
             let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
-            #expect(json["testerEmail"] as? String == "tester@example.com")
-            #expect(json["feedback"] as? String == "Testing as HappyBunny\n\nThe screen flickers")
+            #expect(json["testerEmail"] == nil)
+            #expect(json["vendorId"] as? String == identity.vendorId)
+            #expect(json["testerName"] as? String == "HappyBunny9012")
+            #expect(json["feedback"] as? String == "Testing as HappyBunny9012\n\nThe screen flickers")
         }
         restored.feedback = "Updated after recording"
-        #expect(restored.result.feedback == "Testing as HappyBunny\n\nUpdated after recording")
+        #expect(restored.result(identity: identity).feedback == "Testing as HappyBunny9012\n\nUpdated after recording")
     }
 
     @Test func oldBoardRecordingContextDecodesWithoutTesterName() throws {
@@ -426,7 +480,20 @@ private final class BoardObservationCounter: @unchecked Sendable {
         """
         let context = try JSONDecoder().decode(BoardRecordingContext.self, from: Data(json.utf8))
         #expect(context.testerName == nil)
-        #expect(context.result.feedback == "Feedback")
+        let identity = FeatureBerryUserIdentity(vendorId: "vendor-1", testerName: "NewName1234")
+        #expect(context.result(identity: identity).feedback == "Testing as NewName1234\n\nFeedback")
+    }
+
+    @Test func recoveredRecordingWithoutNameUsesRecordedVendorSuffix() {
+        let context = BoardRecordingContext(
+            appShortName: "app", baseURL: URL(string: "https://example.com")!,
+            codeword: "feature", email: "", feedback: "Feedback",
+            vendorId: "12345678-1234-1234-1234-123456789012")
+        let current = FeatureBerryUserIdentity(
+            vendorId: "12345678-1234-1234-1234-123456785678", testerName: "NewName5678")
+        let result = context.result(identity: current)
+        #expect(result.vendorId == context.vendorId)
+        #expect(result.testerName == "NewName9012")
     }
 
     @Test func roadmapRejectsUnknownNumericStatus() {
