@@ -57,9 +57,18 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         case ("GET", "/api/sdk/v1/bugs"):
             status = 200
             body = #"{"bugs":[{"id":4,"title":"Crash","isBug":true,"unreadAdminCommentCount":2}]}"#
+        case ("GET", "/api/sdk/v1/comments/unread"):
+            status = 200
+            body = #"{"unreadAdminCommentCount":3}"#
         case ("GET", "/api/sdk/v1/features/4/comments"):
             status = 200
-            body = #"{"comments":[{"id":8,"body":"Please retry","authorDisplayName":"Support","authorRole":"Admin","createdAt":"2026-12-01T10:00:00Z"}]}"#
+            body = """
+            {"comments":[
+              {"id":8,"body":"Please retry","authorDisplayName":"Support","authorRole":"Admin","createdAt":"2026-12-01T10:00:00Z"},
+              {"id":9,"body":"Any update?","authorDisplayName":"Support","authorRole":"Admin","createdAt":"2026-12-01T10:01:00Z"},
+              {"id":10,"body":"Still broken","authorDisplayName":"Tester","authorRole":"User","createdAt":"2026-12-01T10:02:00Z"}
+            ]}
+            """
         case ("GET", "/api/sdk/v1/features/401/comments"):
             status = 401
             body = ""
@@ -98,15 +107,18 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(bugs[0].feature.isBug)
         #expect(bugs[0].unreadAdminCommentCount == 2)
         let comments = try await client.fetchComments(featureID: 4, identity: identity)
-        #expect(comments.count == 1)
+        #expect(comments.count == 3)
         #expect(comments[0].isAdmin)
-        try await client.markRead(featureID: 4, lastAdminCommentID: 8, identity: identity)
+        #expect(try await client.fetchUnreadAdminComments(identity: identity) == 3)
+        #expect(try await client.markAdminCommentsRead(featureID: 4, comments: comments, identity: identity))
+        #expect(try await client.markAdminCommentsRead(featureID: 5, comments: comments, identity: identity))
+        #expect(try await !client.markAdminCommentsRead(featureID: 5, comments: [], identity: identity))
         try await client.submitComment(featureID: 4, body: "Still broken", identity: identity)
         try await client.submitBug(title: "Crash", description: nil, identity: identity)
 
         let captured = DiscussionMockProtocol.log.take()
         let requests = captured.map(\.request)
-        try #require(requests.count == 5)
+        try #require(requests.count == 7)
         #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key" })
         #expect(requests.allSatisfy {
             $0.value(forHTTPHeaderField: "X-FeatureBerry-Vendor-Id") == identity.vendorId
@@ -115,13 +127,17 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         })
         #expect(URLComponents(url: try #require(requests[0].url), resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "appShortName" })?.value == "Example")
-        let readData = try #require(captured[2].body)
+        #expect(requests[2].url?.path == "/api/sdk/v1/comments/unread")
+        #expect(URLComponents(url: try #require(requests[2].url), resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "appShortName" })?.value == "Example")
+        #expect(requests[4].url?.path == "/api/sdk/v1/features/5/comments/read")
+        let readData = try #require(captured[3].body)
         let readBody = try #require(JSONSerialization.jsonObject(with: readData) as? [String: Any])
-        #expect(readBody["lastAdminCommentId"] as? Int == 8)
-        let commentData = try #require(captured[3].body)
+        #expect(readBody["lastAdminCommentId"] as? Int == 9)
+        let commentData = try #require(captured[5].body)
         let commentBody = try #require(JSONSerialization.jsonObject(with: commentData) as? [String: Any])
         #expect(commentBody["body"] as? String == "Still broken")
-        let bugData = try #require(captured[4].body)
+        let bugData = try #require(captured[6].body)
         let bugBody = try #require(JSONSerialization.jsonObject(with: bugData) as? [String: Any])
         #expect(bugBody["isBug"] as? Bool == true)
         #expect(bugBody["featureName"] as? String == "Crash")
@@ -152,6 +168,9 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         ] {
             #expect(throws: DecodingError.self) {
                 try JSONDecoder().decode(FeatureBoardBug.self, from: Data(json.utf8))
+            }
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(FeatureBoardUnreadComments.self, from: Data(#"{"unreadAdminCommentCount":-1}"#.utf8))
             }
         }
     }

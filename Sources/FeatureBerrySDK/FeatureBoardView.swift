@@ -18,6 +18,16 @@ public final class FeatureBoardSDK {
     public private(set) var featureRequestCount = 0
     public private(set) var testFeatureCount = 0
     public private(set) var errorMessage: String?
+    /// Nil until the current configuration has successfully fetched its unread count.
+    public private(set) var unreadAdminCommentCount: Int? {
+        didSet {
+            if oldValue != unreadAdminCommentCount {
+                NotificationCenter.default.post(name: FeatureBerry.newAdminCommentChangedNotification, object: nil)
+            }
+        }
+    }
+    public var hasNewAdminComment: Bool { (unreadAdminCommentCount ?? 0) > 0 }
+    public private(set) var unreadAdminCommentErrorMessage: String?
 
     enum Destination: String, Identifiable {
         case reportBug, featureRequests, testFeatures
@@ -27,12 +37,30 @@ public final class FeatureBoardSDK {
     @ObservationIgnored private var testingObserver: AnyCancellable?
     @ObservationIgnored private var requestGeneration = 0
     @ObservationIgnored private var countsConfiguration: FeatureBoardConfiguration?
+    @ObservationIgnored private var unreadConfiguration: FeatureBoardConfiguration?
+    @ObservationIgnored private var unreadRequestGeneration = 0
+    @ObservationIgnored private var configurationObserver: AnyCancellable?
+    @ObservationIgnored private var foregroundObserver: AnyCancellable?
 
     private init() {
         testingObserver = NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)
             .sink { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.testingMode = FeatureBerry.userIsTesting
+                }
+            }
+        configurationObserver = NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.resetUnreadState()
+                    Task { await self?.refreshUnreadAdminComments() }
+                }
+            }
+        foregroundObserver = NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard Self.configuration != nil else { return }
+                    Task { await self?.refreshUnreadAdminComments() }
                 }
             }
     }
@@ -49,7 +77,7 @@ public final class FeatureBoardSDK {
         self.destination = destination
     }
 
-    fileprivate static var configuration: FeatureBoardConfiguration? {
+    static var configuration: FeatureBoardConfiguration? {
         guard let client = FeatureBerry.client else { return nil }
         return FeatureBoardConfiguration(
             appShortName: client.appShortName, apiKey: client.apiKey, baseURL: client.baseURL)
@@ -90,7 +118,58 @@ public final class FeatureBoardSDK {
         testFeatureCount = response.features.filter { !$0.isBug && $0.boardTab == .testing }.count
     }
 
+    /// Refreshes unread admin comments on this device's submitted features and bugs.
+    /// Check `unreadAdminCommentErrorMessage` if the request fails.
+    public func refreshUnreadAdminComments() async {
+        await refreshUnreadAdminComments { configuration in
+            let identity = try FeatureBerryIdentity.current(appShortName: configuration.appShortName)
+            return try await FeatureBoardDiscussionClient(configuration: configuration)
+                .fetchUnreadAdminComments(identity: identity)
+        }
+    }
+
+    func refreshUnreadAdminComments(
+        fetch: (FeatureBoardConfiguration) async throws -> Int
+    ) async {
+        unreadRequestGeneration += 1
+        let generation = unreadRequestGeneration
+        guard let configuration = Self.configuration else {
+            unreadConfiguration = nil
+            unreadAdminCommentCount = nil
+            unreadAdminCommentErrorMessage = FeatureBerryError.featureFlagsNotConfigured.localizedDescription
+            return
+        }
+        if unreadConfiguration != configuration {
+            unreadConfiguration = configuration
+            unreadAdminCommentCount = nil
+            unreadAdminCommentErrorMessage = nil
+        }
+        do {
+            let count = try await fetch(configuration)
+            guard !Task.isCancelled, generation == unreadRequestGeneration, Self.configuration == configuration else { return }
+            unreadAdminCommentErrorMessage = nil
+            unreadAdminCommentCount = count
+        } catch {
+            guard !Task.isCancelled, generation == unreadRequestGeneration, Self.configuration == configuration else { return }
+            unreadAdminCommentErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func resetUnreadState() {
+        unreadRequestGeneration += 1
+        unreadConfiguration = nil
+        unreadAdminCommentCount = nil
+        unreadAdminCommentErrorMessage = nil
+    }
+
     fileprivate func clearError() { errorMessage = nil }
+}
+
+public extension FeatureBerry {
+    /// Whether this device has unread admin comments on its submitted features or bugs.
+    static var newAdminComment: Bool { FeatureBoardSDK.shared.hasNewAdminComment }
+    /// Posted on the main actor when the unread admin-comment count changes.
+    static let newAdminCommentChangedNotification = Notification.Name("FeatureBerry.newAdminCommentChanged")
 }
 
 /// A native settings section for reporting bugs and opening the Feature Board.
@@ -674,7 +753,7 @@ struct FeatureBoardDetail: View {
                     }
                     if feature.id > 0 {
                         FeatureBoardCommentsSection(
-                            featureID: feature.id, isBug: feature.isBug,
+                            featureID: feature.id,
                             configuration: FeatureBoardConfiguration(
                                 appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
                     }

@@ -97,6 +97,33 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(sdk.featureRequestCount == 0)
         #expect(sdk.testFeatureCount == 0)
     }
+
+    @Test @MainActor func unreadStatusIsObservableAndRetainsLastCountOnError() async {
+        let previousClient = FeatureBerry.client
+        defer { FeatureBerry.client = previousClient }
+        let url = URL(string: "https://example.com")!
+        FeatureBerry.client = FeatureBerryFeatureClient(apiKey: "key", appShortName: "unread", baseURL: url)
+        let sdk = FeatureBoardSDK.shared
+        await sdk.refreshUnreadAdminComments { _ in 2 }
+        #expect(FeatureBerry.newAdminComment)
+        #expect(sdk.unreadAdminCommentCount == 2)
+        let changes = BoardObservationCounter()
+        withObservationTracking {
+            _ = FeatureBerry.newAdminComment
+        } onChange: {
+            changes.increment()
+        }
+        await sdk.refreshUnreadAdminComments { _ in 0 }
+        #expect(!FeatureBerry.newAdminComment)
+        #expect(changes.count == 1)
+        await sdk.refreshUnreadAdminComments { _ in throw FeatureBerryError.badStatus(503) }
+        #expect(sdk.unreadAdminCommentCount == 0)
+        #expect(sdk.unreadAdminCommentErrorMessage == FeatureBerryError.badStatus(503).localizedDescription)
+        FeatureBerry.client = FeatureBerryFeatureClient(apiKey: "key", appShortName: "other", baseURL: url)
+        await sdk.refreshUnreadAdminComments { _ in throw FeatureBerryError.badStatus(503) }
+        #expect(sdk.unreadAdminCommentCount == nil)
+        #expect(sdk.unreadAdminCommentErrorMessage != nil)
+    }
     #endif
 
     @Test func initialBoardTabMapsToRequestedTab() {
