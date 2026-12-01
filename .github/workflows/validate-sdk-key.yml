@@ -1,0 +1,96 @@
+name: Validate Berry SDK key
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_short_name:
+        description: FeatureBerry app short name
+        required: true
+        type: string
+      test_posting:
+        description: Send disposable feature and bug submissions
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate public SDK key
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BERRY_KEY: ${{ secrets.Berry_Key }}
+      APP_SHORT_NAME: ${{ inputs.app_short_name }}
+      TEST_POSTING: ${{ inputs.test_posting }}
+
+    steps:
+      - name: Validate secret is available
+        shell: bash
+        run: |
+          if [ -z "$BERRY_KEY" ]; then
+            echo "::error::Berry_Key secret is missing"
+            exit 1
+          fi
+
+      - name: Validate key against roadmap API
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=$(curl --silent --show-error --output /tmp/roadmap.json --write-out '%{http_code}' \
+            --get 'https://portal.featureberry.com/api/sdk/roadmap/features' \
+            --data-urlencode "appShortName=$APP_SHORT_NAME" \
+            --data-urlencode "apiKey=$BERRY_KEY")
+
+          echo "Roadmap status: $status"
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Berry_Key was rejected or the app short name is invalid (HTTP $status)"
+            exit 1
+          fi
+          if ! jq -e 'type == "object"' /tmp/roadmap.json >/dev/null; then
+            echo "::error::Roadmap returned an unexpected response"
+            exit 1
+          fi
+          echo "Berry_Key accepted by the roadmap endpoint"
+
+      - name: Test feature submission
+        if: ${{ inputs.test_posting }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=$(curl --silent --show-error --output /tmp/feature.json --write-out '%{http_code}' \
+            --request POST 'https://portal.featureberry.com/api/sdk/v1/submissions/features' \
+            --header "X-Api-Key: $BERRY_KEY" \
+            --header 'Content-Type: application/json' \
+            --header 'X-FeatureBerry-Vendor-Id: github-actions-sdk-validation' \
+            --header 'X-FeatureBerry-Tester-Name: SDK validation' \
+            --data "$(jq -cn --arg app "$APP_SHORT_NAME" \
+              '{appShortName:$app,title:"SDK validation - disposable feature",description:"Created by GitHub Actions key validation. Safe to delete."}')")
+          echo "Feature submission status: $status"
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Berry_Key was rejected for feature submission (HTTP $status)"
+            exit 1
+          fi
+          echo "Feature submission accepted"
+
+      - name: Test bug submission
+        if: ${{ inputs.test_posting }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=$(curl --silent --show-error --output /tmp/bug.json --write-out '%{http_code}' \
+            --request POST 'https://portal.featureberry.com/api/sdk/v1/submissions/bugs' \
+            --header "X-Api-Key: $BERRY_KEY" \
+            --header 'Content-Type: application/json' \
+            --header 'X-FeatureBerry-Vendor-Id: github-actions-sdk-validation' \
+            --header 'X-FeatureBerry-Tester-Name: SDK validation' \
+            --data "$(jq -cn --arg app "$APP_SHORT_NAME" \
+              '{appShortName:$app,title:"SDK validation - disposable bug",description:"Created by GitHub Actions key validation. Safe to delete."}')")
+          echo "Bug submission status: $status"
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Berry_Key was rejected for bug submission (HTTP $status)"
+            exit 1
+          fi
+          echo "Bug submission accepted"
