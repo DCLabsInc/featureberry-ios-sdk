@@ -67,6 +67,7 @@ public struct FeatureBerryTest: Decodable, Sendable {
 }
 
 public struct FeatureBerryTestResult: Encodable, Sendable {
+    public var appShortName: String?
     public let testType: FeatureBerryTestType
     public let codeword: String
     public let vendorId: String
@@ -75,15 +76,34 @@ public struct FeatureBerryTestResult: Encodable, Sendable {
     public let feedback: String
     public let checkedItems: [String]
 
+    public init(
+        testType: FeatureBerryTestType,
+        codeword: String,
+        vendorId: String,
+        testerName: String,
+        outcome: String?,
+        feedback: String,
+        checkedItems: [String],
+        appShortName: String? = nil
+    ) {
+        self.appShortName = appShortName
+        self.testType = testType
+        self.codeword = codeword
+        self.vendorId = vendorId
+        self.testerName = testerName
+        self.outcome = outcome
+        self.feedback = feedback
+        self.checkedItems = checkedItems
+    }
+
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(testType, forKey: .testType)
+        try container.encodeIfPresent(appShortName, forKey: .appShortName)
         try container.encode(codeword, forKey: .codeword)
         try container.encode(vendorId, forKey: .vendorId)
         try container.encode(testerName, forKey: .testerName)
         try container.encodeIfPresent(outcome, forKey: .outcome)
         try container.encode(feedback, forKey: .feedback)
-        try container.encode(checkedItems, forKey: .checkedItems)
         try container.encodeIfPresent(telemetry?.deviceModel, forKey: .deviceModel)
         try container.encodeIfPresent(telemetry?.osVersion, forKey: .osVersion)
         try container.encodeIfPresent(telemetry?.networkType, forKey: .networkType)
@@ -95,7 +115,7 @@ public struct FeatureBerryTestResult: Encodable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case testType
+        case appShortName
         case codeword
         case vendorId
         case testerName
@@ -223,6 +243,10 @@ public struct FeatureBerryClient: Sendable {
               configuration.baseURL.host?.isEmpty == false,
               configuration.baseURL.user == nil, configuration.baseURL.password == nil else {
             throw FeatureBerryError.invalidURL
+        }
+        var result = result
+        if result.appShortName == nil {
+            result.appShortName = FeatureBerry.client?.appShortName
         }
         return try makeRequest(
             method: "POST",

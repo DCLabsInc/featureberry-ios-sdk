@@ -249,10 +249,12 @@ import UIKit
             vendorId: "vendor-1", testerName: "HappyBunny9012",
             outcome: nil,
             feedback: "Feedback",
-            checkedItems: ["check-1"])
+            checkedItems: ["check-1"],
+            appShortName: "StepDog")
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(result)) as? [String: Any])
-        #expect(json["testType"] as? String == "Release")
-        #expect(json["checkedItems"] as? [String] == ["check-1"])
+        #expect(json["appShortName"] as? String == "StepDog")
+        #expect(json["testType"] == nil)
+        #expect(json["checkedItems"] == nil)
         #expect(json["outcome"] == nil)
     }
 

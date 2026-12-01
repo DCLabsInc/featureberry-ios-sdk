@@ -261,15 +261,13 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(!FeatureBerry.Feature("testing").Live)
     }
 
-    @Test func testingFlagsReflectHorizonIndependentlyOfUserOptIn() {
+    @Test func testingFlagsPassOnlyForTestingFeaturesWhenUserOptedIn() {
         FeatureBerry.cacheHorizon(.testing, for: "testing")
         FeatureBerry.userIsTesting = false
-        #expect(FeatureBerry.Feature("testing").Testing)
-        #expect(!(FeatureBerry.Feature("testing").Testing && FeatureBerry.userIsTesting))
+        #expect(!FeatureBerry.Feature("testing").Testing)
 
         FeatureBerry.userIsTesting = true
         #expect(FeatureBerry.Feature("testing").Testing)
-        #expect(FeatureBerry.Feature("testing").Testing && FeatureBerry.userIsTesting)
 
         FeatureBerry.cacheHorizon(.shipped, for: "shipped")
         #expect(!FeatureBerry.Feature("shipped").Testing)

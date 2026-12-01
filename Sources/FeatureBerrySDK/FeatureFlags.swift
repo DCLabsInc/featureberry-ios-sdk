@@ -235,13 +235,21 @@ public enum FeatureBerry {
             UserDefaults.standard.set(newValue, forKey: userIsTestingDefaultsKey)
             NotificationCenter.default.post(name: userIsTestingChangedNotification, object: nil)
             onUserIsTestingChanged?(newValue)
+            if newValue { reportReachedForTestingFlags() }
         }
     }
 
-    /// Same as `userIsTesting`, for checks such as `FeatureBerry.Feature("x").Testing && FeatureBerry.UserIsTesting`.
+    /// Same as `userIsTesting`, for callers that prefer the SDK's capitalized API.
     public static var UserIsTesting: Bool { userIsTesting }
 
     public static var isTestingSessionEnabled: Bool { userIsTesting }
+
+    static func reportReachedForTestingFlags() {
+        guard userIsTesting else { return }
+        for (codeword, horizon) in flags where horizon == .testing {
+            reportReached(codeword)
+        }
+    }
 
     /// Changes testing mode. The first time the user enables it they are asked to accept a tester name.
     /// Returns the resulting state; enabling is cancelled if the user declines the name.
@@ -474,12 +482,13 @@ public struct FeatureBerryFeatureFlag {
         FeatureBerry.cachedHorizon(for: codeword) == .shipped
     }
 
-    /// True while the feature is in Testing. When the user is also in testing mode, evaluating this
-    /// marks the feature as reached and reports it to FeatureBerry once.
+    /// True while the feature is in Testing and the user is in testing mode.
+    /// Evaluating a passing flag marks the feature as reached and reports it to FeatureBerry once.
     public var Testing: Bool {
         let isTesting = FeatureBerry.cachedHorizon(for: codeword) == .testing
-        if isTesting && FeatureBerry.userIsTesting { FeatureBerry.reportReached(codeword) }
-        return isTesting
+        let isEnabled = isTesting && FeatureBerry.userIsTesting
+        if isEnabled { FeatureBerry.reportReached(codeword) }
+        return isEnabled
     }
 
     public var LiveOrUserIsTesting: Bool {
