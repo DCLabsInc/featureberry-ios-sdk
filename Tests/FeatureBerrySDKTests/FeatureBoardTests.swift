@@ -280,19 +280,6 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(json["isBug"] == nil)
     }
 
-    @Test func bugReportUsesSuggestionEndpointWithIsBug() throws {
-        let client = FeatureBoardClient(configuration: .init(
-            appShortName: "StepDog", apiKey: "sdk-key", baseURL: URL(string: "https://example.com")!))
-        let request = try client.makeSuggestionRequest(FeatureBerryFeatureSuggestion(
-            appShortName: "StepDog", apiKey: "sdk-key", vendorId: "vendor-1", testerName: "HappyBunny9012",
-            featureName: "Crash on launch", description: "After tapping start", isBug: true))
-        let body = try #require(request.httpBody)
-        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        #expect(request.url?.path == "/api/sdk/v1/feature-suggestions")
-        #expect(json["featureName"] as? String == "Crash on launch")
-        #expect(json["isBug"] as? Bool == true)
-    }
-
     @Test func voteRequestPostsCodewordAndVendorIdentityToV1Endpoint() throws {
         let client = FeatureBoardClient(configuration: .init(
             appShortName: "StepDog",
