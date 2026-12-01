@@ -247,7 +247,8 @@ public struct FeatureBerryClient: Sendable {
 
     func makeResultRequest(
         _ result: FeatureBerryTestResult,
-        telemetry: FeatureBerryDeviceTelemetry? = nil
+        telemetry: FeatureBerryDeviceTelemetry? = nil,
+        appShortName: String? = nil
     ) throws -> URLRequest {
         guard configuration.baseURL.scheme?.lowercased() == "https",
               configuration.baseURL.host?.isEmpty == false,
@@ -256,7 +257,7 @@ public struct FeatureBerryClient: Sendable {
         }
         var result = result
         if result.appShortName == nil {
-            result.appShortName = FeatureBerry.client?.appShortName
+            result.appShortName = appShortName
         }
         return try makeRequest(
             method: "POST",
@@ -362,7 +363,9 @@ public struct FeatureBerryClient: Sendable {
         videoURL: URL? = nil,
         crashLogURL: URL? = nil
     ) async throws {
-        let data = try await send(request: makeResultRequest(result, telemetry: telemetry))
+        let appShortName = await MainActor.run { FeatureBerry.client?.appShortName }
+        let data = try await send(request: makeResultRequest(
+            result, telemetry: telemetry, appShortName: appShortName))
         guard videoURL != nil || crashLogURL != nil else { return }
 
         let response = try JSONDecoder().decode(TestResultResponse.self, from: data)

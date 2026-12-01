@@ -325,7 +325,9 @@ public final class FeatureBerrySessionManager: ObservableObject {
             let identity = try FeatureBerryIdentity.current(appShortName: context.appShortName)
             let telemetry = await FeatureBerryDeviceTelemetry.collect()
             let data = try await client.send(request: client.makeResultRequest(
-                context.result(identity: identity), telemetry: telemetry))
+                context.result(identity: identity),
+                telemetry: telemetry,
+                appShortName: FeatureBerry.client?.appShortName))
             context.testRecordId = try JSONDecoder().decode(FeatureBerryClient.TestResultResponse.self, from: data).testRecordId
             boardContext = context
             CrashReporter.updateBoardContext(context)

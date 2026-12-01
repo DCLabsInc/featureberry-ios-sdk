@@ -212,6 +212,23 @@ import UIKit
         #expect(request.httpBody?.range(of: Data(#""deviceModel""#.utf8)) == nil)
     }
 
+    @Test func resultRequestUsesExplicitAppShortName() throws {
+        let client = FeatureBerryClient(configuration: .init(apiKey: "k123"))
+        let result = FeatureBerryTestResult(
+            testType: .feature,
+            codeword: "code",
+            vendorId: "vendor-1",
+            testerName: "HappyBunny9012",
+            outcome: nil,
+            feedback: "Feedback",
+            checkedItems: [])
+
+        let request = try client.makeResultRequest(result, appShortName: "StepDog")
+        let json = try #require(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
+
+        #expect(json["appShortName"] as? String == "StepDog")
+    }
+
     @Test func resultRequestEncodesOptionalTelemetryAtTopLevel() throws {
         let client = FeatureBerryClient(configuration: .init(apiKey: "k123"))
         let result = FeatureBerryTestResult(
