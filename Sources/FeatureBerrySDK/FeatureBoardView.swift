@@ -214,7 +214,7 @@ public struct FeatureBoardSettingsSection: View {
         ), onDismiss: {
             sdk.dismissDestination()
             Task { await sdk.refreshCounts() }
-        }) {
+        }) { _ in
             if let destination = sdk.destination {
                 if let configuration = FeatureBoardSDK.configuration {
                     Group {
