@@ -10,6 +10,44 @@ enum FeatureBoardTab: CaseIterable {
     case open, testing, closed
 }
 
+/// The list shown by a board opened from the settings rows.
+enum FeatureBoardKind {
+    case featureRequests, testing, shipped
+
+    var title: String {
+        switch self {
+        case .featureRequests: "Feature requests"
+        case .testing: "Test new features"
+        case .shipped: "Shipped"
+        }
+    }
+
+    var emptyTitle: String {
+        switch self {
+        case .featureRequests: "No feature requests yet"
+        case .testing: "Nothing to test right now"
+        case .shipped: "Nothing shipped yet"
+        }
+    }
+
+    /// Non-bug features for this board; Shipped is newest first.
+    func features(in all: [FeatureBerryRoadmapFeature]) -> [FeatureBerryRoadmapFeature] {
+        switch self {
+        case .featureRequests: return all.filter { !$0.isBug && $0.boardTab == .open }
+        case .testing: return all.filter { !$0.isBug && $0.boardTab == .testing }
+        case .shipped:
+            return all.filter { !$0.isBug && $0.boardTab == .closed }.sorted {
+                switch ($0.sortDate, $1.sortDate) {
+                case let (a?, b?) where a != b: return a > b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return $0.id > $1.id
+                }
+            }
+        }
+    }
+}
+
 /// The tab selected when the feature board is first presented.
 public enum FeatureBerryFeatureBoardInitialTab: Sendable {
     case open, testing
@@ -17,6 +55,13 @@ public enum FeatureBerryFeatureBoardInitialTab: Sendable {
     var boardTab: FeatureBoardTab {
         switch self {
         case .open: .open
+        case .testing: .testing
+        }
+    }
+
+    var boardKind: FeatureBoardKind {
+        switch self {
+        case .open: .featureRequests
         case .testing: .testing
         }
     }
@@ -166,6 +211,8 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
     public let codeword: String?
     public let hasVoted: Bool
     public let isBug: Bool
+    /// When the feature shipped, falling back to its update or creation time. Used to order Shipped newest first.
+    let sortDate: Date?
     private let featureDetailURL: String?
 
     init(pendingRecording context: BoardRecordingContext) {
@@ -180,6 +227,7 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         codeword = context.codeword
         hasVoted = false
         isBug = false
+        sortDate = nil
         featureDetailURL = nil
     }
 
@@ -205,6 +253,9 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         case Codeword
         case hasVoted
         case isBug
+        case shippedAt
+        case updatedAt
+        case createdAt
         case statusLabel
         case featureDetailURL
         case featureDetailUrl
@@ -227,8 +278,17 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         hasVoted = try container.decodeIfPresent(Bool.self, forKey: .hasVoted)
             ?? false
         isBug = try container.decodeIfPresent(Bool.self, forKey: .isBug) ?? false
+        sortDate = [CodingKeys.shippedAt, .updatedAt, .createdAt].lazy
+            .compactMap { (try? container.decodeIfPresent(String.self, forKey: $0)).flatMap(Self.parseDate) }
+            .first
         featureDetailURL = try container.decodeIfPresent(String.self, forKey: .featureDetailURL)
             ?? container.decodeIfPresent(String.self, forKey: .featureDetailUrl)
+    }
+
+    private static func parseDate(_ value: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: value) ?? ISO8601DateFormatter().date(from: value)
     }
 
     private static func decodeStatus(

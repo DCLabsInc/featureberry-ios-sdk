@@ -17,11 +17,20 @@ public final class FeatureBoardSDK {
     }
     public private(set) var featureRequestCount = 0
     public private(set) var testFeatureCount = 0
+    public private(set) var shippedCount = 0
     public private(set) var errorMessage: String?
 
     enum Destination: String, Identifiable {
-        case reportBug, featureRequests, testFeatures
+        case reportBug, featureRequests, testFeatures, shipped
         var id: String { rawValue }
+
+        var kind: FeatureBoardKind {
+            switch self {
+            case .testFeatures: .testing
+            case .shipped: .shipped
+            case .reportBug, .featureRequests: .featureRequests
+            }
+        }
     }
     var destination: Destination?
     @ObservationIgnored private var testingObserver: AnyCancellable?
@@ -40,6 +49,7 @@ public final class FeatureBoardSDK {
     public func openReportBug() { open(.reportBug) }
     public func openFeatureRequests() { open(.featureRequests) }
     public func openTestFeatures() { open(.testFeatures) }
+    public func openShipped() { open(.shipped) }
 
     private func open(_ destination: Destination) {
         guard Self.configuration != nil else {
@@ -62,6 +72,7 @@ public final class FeatureBoardSDK {
         guard let configuration = Self.configuration else {
             featureRequestCount = 0
             testFeatureCount = 0
+            shippedCount = 0
             countsConfiguration = nil
             errorMessage = FeatureBerryError.featureFlagsNotConfigured.localizedDescription
             return
@@ -69,6 +80,7 @@ public final class FeatureBoardSDK {
         if countsConfiguration != configuration {
             featureRequestCount = 0
             testFeatureCount = 0
+            shippedCount = 0
             countsConfiguration = configuration
         }
         do {
@@ -86,11 +98,55 @@ public final class FeatureBoardSDK {
         guard Self.configuration == configuration else { return }
         requestGeneration += 1
         countsConfiguration = configuration
-        featureRequestCount = response.features.filter { !$0.isBug && $0.boardTab == .open }.count
-        testFeatureCount = response.features.filter { !$0.isBug && $0.boardTab == .testing }.count
+        featureRequestCount = FeatureBoardKind.featureRequests.features(in: response.features).count
+        testFeatureCount = FeatureBoardKind.testing.features(in: response.features).count
+        shippedCount = FeatureBoardKind.shipped.features(in: response.features).count
     }
 
     fileprivate func clearError() { errorMessage = nil }
+}
+
+/// Icon and text colors for the Feature Board settings rows. A `nil` color uses the system default.
+public struct FeatureBoardSettingsColors: Sendable, Equatable {
+    public var iconLight: Color?
+    public var iconDark: Color?
+    public var textLight: Color?
+    public var textDark: Color?
+
+    public init(iconLight: Color? = nil, iconDark: Color? = nil, textLight: Color? = nil, textDark: Color? = nil) {
+        self.iconLight = iconLight
+        self.iconDark = iconDark
+        self.textLight = textLight
+        self.textDark = textDark
+    }
+
+    func icon(for scheme: ColorScheme) -> Color? { scheme == .dark ? iconDark : iconLight }
+    func text(for scheme: ColorScheme) -> Color? { scheme == .dark ? textDark : textLight }
+}
+
+private struct FeatureBoardSettingsColorsKey: EnvironmentKey {
+    static let defaultValue = FeatureBoardSettingsColors()
+}
+
+extension EnvironmentValues {
+    var featureBoardSettingsColors: FeatureBoardSettingsColors {
+        get { self[FeatureBoardSettingsColorsKey.self] }
+        set { self[FeatureBoardSettingsColorsKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Sets the icon and text colors of the Feature Board settings rows for light and dark mode.
+    public func featureBoardSettingsColors(_ colors: FeatureBoardSettingsColors) -> some View {
+        environment(\.featureBoardSettingsColors, colors)
+    }
+
+    public func featureBoardSettingsColors(
+        iconLight: Color? = nil, iconDark: Color? = nil, textLight: Color? = nil, textDark: Color? = nil
+    ) -> some View {
+        featureBoardSettingsColors(FeatureBoardSettingsColors(
+            iconLight: iconLight, iconDark: iconDark, textLight: textLight, textDark: textDark))
+    }
 }
 
 /// A native settings section for reporting bugs and opening the Feature Board.
@@ -119,6 +175,9 @@ public struct FeatureBoardSettingsSection: View {
             ) {
                 sdk.openTestFeatures()
             }
+            FeatureBoardSettingsRow(title: "Shipped", systemImage: "shippingbox", count: sdk.shippedCount) {
+                sdk.openShipped()
+            }
         }
         .task { await sdk.refreshCounts() }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
@@ -136,7 +195,7 @@ public struct FeatureBoardSettingsSection: View {
                             appShortName: configuration.appShortName,
                             apiKey: configuration.apiKey,
                             baseURL: configuration.baseURL,
-                            initialTab: destination == .testFeatures ? .testing : .open)
+                            kind: destination.kind)
                     }
                 }
                     .presentationDetents([.large])
@@ -162,12 +221,17 @@ private struct FeatureBoardSettingsRow: View {
     let systemImage: String
     let count: Int?
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.featureBoardSettingsColors) private var colors
 
     var body: some View {
         Button(action: action) {
             HStack {
-                Label(title, systemImage: systemImage)
-                    .foregroundStyle(.primary)
+                Label {
+                    Text(title).foregroundStyle(colors.text(for: colorScheme) ?? .primary)
+                } icon: {
+                    Image(systemName: systemImage).foregroundStyle(colors.icon(for: colorScheme) ?? .accentColor)
+                }
                 Spacer()
                 if let count, count > 0 {
                     Text("\(count)")
@@ -218,7 +282,7 @@ public struct FeatureBerryFeatureBoardButton: View {
     public var body: some View {
         Button(title) { isPresented = true }
         .sheet(isPresented: $isPresented) {
-            FeatureBoardView(appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, initialTab: initialTab)
+            FeatureBoardView(appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, kind: initialTab.boardKind)
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
@@ -246,7 +310,7 @@ public enum FeatureBerryFeatureBoard {
     ) {
         let controller = UIHostingController(
             rootView: FeatureBoardView(
-                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, initialTab: initialTab))
+                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, kind: initialTab.boardKind))
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.large()]
@@ -289,7 +353,7 @@ private struct FeatureBoardView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var response: FeatureBerryRoadmapResponse?
     @State private var recoveryFeature: FeatureBerryRoadmapFeature?
-    @State private var selectedTab: FeatureBoardTab
+    @State private var kind: FeatureBoardKind
     @State private var navigationPath: [Int] = []
     @State private var userIsTesting = FeatureBerry.userIsTesting
     @State private var isLoading = true
@@ -305,13 +369,13 @@ private struct FeatureBoardView: View {
 
     init(
         appShortName: String, apiKey: String, baseURL: URL,
-        initialTab: FeatureBerryFeatureBoardInitialTab = .open, recordingContext: BoardRecordingContext? = nil
+        kind: FeatureBoardKind = .featureRequests, recordingContext: BoardRecordingContext? = nil
     ) {
         self.appShortName = appShortName
         self.apiKey = apiKey
         self.baseURL = baseURL
         self.recordingContext = recordingContext
-        _selectedTab = State(initialValue: initialTab.boardTab)
+        _kind = State(initialValue: kind)
         _isShowingSuggestion = State(initialValue: false)
         _testerName = AppStorage(wrappedValue: "", FeatureBerryIdentity.usernameKey)
     }
@@ -322,7 +386,7 @@ private struct FeatureBoardView: View {
     }
 
     private var features: [FeatureBerryRoadmapFeature] {
-        response?.features.filter { !$0.isBug && $0.boardTab == selectedTab } ?? []
+        kind.features(in: response?.features ?? [])
     }
 
     var body: some View {
@@ -339,7 +403,7 @@ private struct FeatureBoardView: View {
                 .accessibilityLabel("Close")
 
                 Spacer()
-                Text("Feature Board")
+                Text(kind.title)
                     .font(.title2.bold())
                 Spacer()
 
@@ -354,14 +418,6 @@ private struct FeatureBoardView: View {
             }
             .padding(.horizontal)
 
-            Picker("Feature status", selection: $selectedTab) {
-                Text("Open (\(count(.open)))").tag(FeatureBoardTab.open)
-                Text("Testing (\(count(.testing)))").tag(FeatureBoardTab.testing)
-                Text("Closed (\(count(.closed)))").tag(FeatureBoardTab.closed)
-            }
-            .pickerStyle(.segmented)
-            .padding()
-
             if isLoading {
                 Spacer()
                 ProgressView("Loading features")
@@ -370,7 +426,7 @@ private struct FeatureBoardView: View {
                 ContentUnavailableView(errorMessage, systemImage: "wifi.exclamationmark")
                 Spacer()
             } else if features.isEmpty {
-                ContentUnavailableView("No features yet", systemImage: "lightbulb")
+                ContentUnavailableView(kind.emptyTitle, systemImage: "lightbulb")
                 Spacer()
             } else {
                 List(features) { feature in
@@ -426,7 +482,7 @@ private struct FeatureBoardView: View {
                     return context.featureId == nil || feature.id == context.featureId
                 }) ?? FeatureBerryRoadmapFeature(pendingRecording: context)
                 recoveryFeature = feature
-                selectedTab = .testing
+                kind = .testing
                 navigationPath = [feature.id]
             }
         }
@@ -449,7 +505,7 @@ private struct FeatureBoardView: View {
 
     private var testingFooter: some View {
         HStack {
-            testerIdentity(selectedTab == .testing ? "Testing as" : "Viewing as")
+            testerIdentity(kind == .testing ? "Testing as" : "Viewing as")
             Spacer()
             Toggle("Testing", isOn: Binding(
                 get: { userIsTesting },
@@ -511,10 +567,6 @@ private struct FeatureBoardView: View {
                 }
             }
         }
-    }
-
-    private func count(_ tab: FeatureBoardTab) -> Int {
-        response?.features.filter { !$0.isBug && $0.boardTab == tab }.count ?? 0
     }
 
     private func loadIdentityAndProgress() {
