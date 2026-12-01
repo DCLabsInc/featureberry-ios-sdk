@@ -739,6 +739,12 @@ struct FeatureBoardDetail: View {
                 if let priority = feature.priority { LabeledContent("Priority", value: String(priority)) }
                 LabeledContent("Votes", value: String(feature.voteCount))
             }
+            if feature.id > 0 && (feature.isBug || feature.boardTab == .open) {
+                FeatureBoardCommentsSection(
+                    featureID: feature.id, isBug: feature.isBug,
+                    configuration: FeatureBoardConfiguration(
+                        appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
+            }
             if !feature.isBug && (feature.boardTab == .testing || pendingRecording != nil) {
                 Section("Feedback") {
                     TextField("Share your feedback", text: $feedback, axis: .vertical)
@@ -748,12 +754,6 @@ struct FeatureBoardDetail: View {
                         Text("Feedback was submitted. Retry to finish uploading the video.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                    }
-                    if feature.id > 0 {
-                        FeatureBoardCommentsSection(
-                            featureID: feature.id, isBug: feature.isBug,
-                            configuration: FeatureBoardConfiguration(
-                                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
                     }
                     if pendingRecording != nil {
                         HStack {
