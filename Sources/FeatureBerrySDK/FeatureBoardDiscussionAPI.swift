@@ -62,6 +62,11 @@ struct FeatureBoardDiscussionClient: Sendable {
 
     private struct BugResponse: Decodable { let bugs: [FeatureBoardBug] }
     private struct CommentResponse: Decodable { let comments: [FeatureBoardComment] }
+    private struct CreateSdkSubmissionRequest: Encodable {
+        let appShortName: String
+        let title: String
+        let description: String?
+    }
     private struct CommentRequest: Encodable { let appShortName: String; let body: String }
     private struct ReadRequest: Encodable { let appShortName: String; let lastAdminCommentId: Int }
 
@@ -73,13 +78,13 @@ struct FeatureBoardDiscussionClient: Sendable {
     }
 
     func submitBug(title: String, description: String?, identity: FeatureBerryUserIdentity) async throws {
-        let suggestion = FeatureBerryFeatureSuggestion(
-            appShortName: configuration.appShortName, apiKey: configuration.apiKey,
-            vendorId: identity.vendorId, testerName: identity.testerName,
-            featureName: title, description: description, isBug: true)
         _ = try await send(
-            path: FeatureBoardClient.suggestionPath, method: "POST",
-            body: JSONEncoder().encode(suggestion), identity: identity)
+            path: "/api/sdk/v1/submissions/bugs", method: "POST",
+            body: JSONEncoder().encode(CreateSdkSubmissionRequest(
+                appShortName: configuration.appShortName,
+                title: title,
+                description: description)),
+            identity: identity)
     }
 
     func fetchComments(featureID: Int, identity: FeatureBerryUserIdentity) async throws -> [FeatureBoardComment] {

@@ -123,11 +123,10 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(commentBody["body"] as? String == "Still broken")
         let bugData = try #require(captured[4].body)
         let bugBody = try #require(JSONSerialization.jsonObject(with: bugData) as? [String: Any])
-        #expect(bugBody["isBug"] as? Bool == true)
-        #expect(bugBody["featureName"] as? String == "Crash")
-        #expect(bugBody["vendorId"] as? String == identity.vendorId)
-        #expect(bugBody["testerName"] as? String == identity.testerName)
-        #expect(bugBody["email"] == nil)
+        #expect(requests[4].url?.path == "/api/sdk/v1/submissions/bugs")
+        #expect(bugBody["title"] as? String == "Crash")
+        #expect(bugBody["appShortName"] as? String == "Example")
+        #expect(bugBody["description"] == nil)
 
         await #expect(throws: FeatureBerryError.badStatus(401)) {
             try await client.fetchComments(featureID: 401, identity: identity)

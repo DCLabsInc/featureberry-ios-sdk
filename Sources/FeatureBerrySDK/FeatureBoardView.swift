@@ -676,7 +676,8 @@ private struct FeatureBoardView: View {
                     vendorId: identity.vendorId,
                     testerName: identity.testerName,
                     featureName: name,
-                    description: description.isEmpty ? nil : description))
+                    description: description.isEmpty ? nil : description),
+                    identity: identity)
                 suggestionName = ""
                 suggestionDescription = ""
                 statusMessage = "Thanks for your suggestion!"

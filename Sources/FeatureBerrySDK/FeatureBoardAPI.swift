@@ -460,8 +460,11 @@ struct FeatureBoardClient: Sendable {
         return request
     }
 
-    func makeSuggestionRequest(_ suggestion: FeatureBerryFeatureSuggestion) throws -> URLRequest {
-        try makeV1PostRequest(path: Self.suggestionPath, body: JSONEncoder().encode(suggestion))
+    func makeSuggestionRequest(_ suggestion: FeatureBerryFeatureSuggestion, identity: FeatureBerryUserIdentity? = nil) throws -> URLRequest {
+        try makeV1PostRequest(
+            path: Self.suggestionPath,
+            body: JSONEncoder().encode(suggestion),
+            identity: identity)
     }
 
     func makeVoteRequest(identity: FeatureBerryUserIdentity, codeword: String) throws -> URLRequest {
@@ -472,10 +475,15 @@ struct FeatureBoardClient: Sendable {
             path: Self.votesPath,
             body: JSONEncoder().encode(Vote(
                 appShortName: configuration.appShortName, codeword: codeword,
-                vendorId: identity.vendorId, testerName: identity.testerName)))
+                vendorId: identity.vendorId, testerName: identity.testerName)),
+            identity: identity)
     }
 
-    private func makeV1PostRequest(path: String, body: Data) throws -> URLRequest {
+    private func makeV1PostRequest(
+        path: String,
+        body: Data,
+        identity: FeatureBerryUserIdentity? = nil
+    ) throws -> URLRequest {
         guard configuration.baseURL.scheme?.lowercased() == "https",
               configuration.baseURL.host?.isEmpty == false,
               configuration.baseURL.user == nil, configuration.baseURL.password == nil,
@@ -490,6 +498,12 @@ struct FeatureBoardClient: Sendable {
         request.setValue(configuration.apiKey, forHTTPHeaderField: "X-Api-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let identity {
+            request.setValue(identity.vendorId, forHTTPHeaderField: "X-FeatureBerry-Vendor-Id")
+            if !identity.testerName.isEmpty {
+                request.setValue(identity.testerName, forHTTPHeaderField: "X-FeatureBerry-Tester-Name")
+            }
+        }
         request.httpBody = body
         return request
     }
@@ -502,9 +516,9 @@ struct FeatureBoardClient: Sendable {
         return try JSONDecoder().decode(FeatureBerryRoadmapResponse.self, from: data)
     }
 
-    func suggest(_ suggestion: FeatureBerryFeatureSuggestion) async throws {
+    func suggest(_ suggestion: FeatureBerryFeatureSuggestion, identity: FeatureBerryUserIdentity? = nil) async throws {
         let (data, response) = try await session.data(
-            for: makeSuggestionRequest(suggestion), delegate: FeatureBoardNoRedirectDelegate.shared)
+            for: makeSuggestionRequest(suggestion, identity: identity), delegate: FeatureBoardNoRedirectDelegate.shared)
         try Self.validate(response: response, data: data)
     }
 
