@@ -104,6 +104,23 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(FeatureBerryFeatureBoardInitialTab.testing.boardTab == .testing)
     }
 
+    @Test func boardKindsFilterFeaturesAndOrderShippedNewestFirst() throws {
+        let json = """
+        {"features":[
+         {"id":1,"title":"Req","horizon":"Future"},
+         {"id":2,"title":"Bug","horizon":"Future","isBug":true},
+         {"id":3,"title":"Test","horizon":"Testing"},
+         {"id":4,"title":"Old","horizon":"Shipped","shippedAt":"2024-01-01T00:00:00Z"},
+         {"id":5,"title":"New","horizon":"Shipped","shippedAt":"2025-06-01T12:00:00.500Z"},
+         {"id":6,"title":"Undated","horizon":"Shipped"}
+        ]}
+        """
+        let all = try JSONDecoder().decode(FeatureBerryRoadmapResponse.self, from: Data(json.utf8)).features
+        #expect(FeatureBoardKind.featureRequests.features(in: all).map(\.id) == [1])
+        #expect(FeatureBoardKind.testing.features(in: all).map(\.id) == [3])
+        #expect(FeatureBoardKind.shipped.features(in: all).map(\.id) == [5, 4, 6])
+    }
+
     @Test func reachedFeaturesCanBeChangedAndAreScopedToTesterAndApp() throws {
         let suiteName = "FeatureBoardTests.reached.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))

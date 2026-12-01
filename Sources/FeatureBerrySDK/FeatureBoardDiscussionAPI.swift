@@ -12,6 +12,11 @@ struct FeatureBoardBug: Decodable, Identifiable, Sendable {
         case unreadAdminCommentCount
     }
 
+    init(feature: FeatureBerryRoadmapFeature, unreadAdminCommentCount: Int = 0) {
+        self.feature = feature
+        self.unreadAdminCommentCount = unreadAdminCommentCount
+    }
+
     init(from decoder: Decoder) throws {
         feature = try FeatureBerryRoadmapFeature(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)

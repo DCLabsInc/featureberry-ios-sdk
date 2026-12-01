@@ -78,6 +78,18 @@ Count-loading errors are shown in the section and available through
 `FeatureBerry.userIsTesting` setting. `FeatureBoardSDK.shared.isTestMode` reads
 and updates the same setting.
 
+Customize the row icon and text colors per appearance:
+
+```swift
+Form {
+    FeatureBoardSettingsSection(title: "Feedback")
+        .featureBoardSettingsColors(
+            iconLight: .pink, iconDark: .white, textLight: .black, textDark: .white)
+}
+```
+
+Omitted colors keep the system defaults.
+
 Report a bug opens the device's bug list. An unread admin-comment count
 appears in red; open a bug to see its details and comments, or tap **New Bug**
 to submit a report. The backend filters bug reports by vendor ID; this is not
@@ -96,8 +108,8 @@ selection handler):
 FeatureBerryFeatureBoard.present(from: self, appShortName: "YOUR_APP_SHORT_NAME", apiKey: apiKey)
 ```
 
-Both entry points accept `initialTab: .testing` to open the Testing tab instead
-of the default `.open`, for example:
+Both entry points accept `initialTab: .testing` to show the Test new features list
+instead of the default Feature requests list, for example:
 
 ```swift
 FeatureBerryFeatureBoardButton(
@@ -111,7 +123,13 @@ then submits votes to `/api/sdk/v1/feature-votes` and suggestions to
 `/api/sdk/v1/feature-suggestions`. Both include the full device vendor ID and
 tester name and receive the public SDK key in the `X-Api-Key` header.
 
-The board separates Open, Testing, and Closed features. In the Testing list, tap
+Each settings row opens its own list, with no status tabs: **Report a bug** shows all
+public bugs plus the user's own private bugs, **Feature requests** shows non-bug
+features that are not testing or shipped, **Test new features** shows Testing features,
+and **Shipped** shows shipped features, newest first (by `shippedAt`, `updatedAt`, or
+`createdAt` when the roadmap provides one, otherwise highest id first). Bugs are loaded
+from the roadmap feed plus `GET /api/sdk/v1/bugs`; if `/v1/bugs` returns an error (such
+as 404) public bugs still appear. In the Testing list, tap
 the checkbox to mark a feature as reached before submitting feedback or starting
 a recording. Reached status is stored on the device per app, server, and vendor ID;
 tap again to clear it. A Testing feature with a codeword accepts feedback,

@@ -98,6 +98,15 @@ struct FeatureBoardBugReportsView: View {
         }
     }
 
+    private func fetchOwnBugs(identity: FeatureBerryUserIdentity) async -> Result<[FeatureBoardBug], Error> {
+        do {
+            return .success(try await FeatureBoardDiscussionClient(configuration: configuration)
+                .fetchBugs(identity: identity))
+        } catch {
+            return .failure(error)
+        }
+    }
+
     private func loadBugs() async {
         requestGeneration += 1
         let generation = requestGeneration
@@ -105,9 +114,18 @@ struct FeatureBoardBugReportsView: View {
         defer { if generation == requestGeneration { isLoading = false } }
         do {
             let identity = try FeatureBerryIdentity.current(appShortName: configuration.appShortName)
-            let values = try await FeatureBoardDiscussionClient(configuration: configuration)
-                .fetchBugs(identity: identity)
+            // Public bugs come from the roadmap; /v1/bugs adds the user's private bugs and unread counts.
+            // Its failure (for example a 404 on servers without it) only matters if the roadmap also fails.
+            async let roadmap = try? FeatureBoardClient(configuration: configuration).fetchFeatures(identity: identity)
+            async let own: Result<[FeatureBoardBug], Error> = fetchOwnBugs(identity: identity)
+            let roadmapBugs = await roadmap?.features.filter(\.isBug)
+            let ownResult = await own
             guard !Task.isCancelled, generation == requestGeneration else { return }
+            if roadmapBugs == nil, case let .failure(error) = ownResult { throw error }
+            var merged = (try? ownResult.get()) ?? []
+            let known = Set(merged.map(\.id))
+            merged += (roadmapBugs ?? []).filter { !known.contains($0.id) }.map { FeatureBoardBug(feature: $0) }
+            let values = merged.sorted { $0.id > $1.id }
             bugs = values
             message = nil
         } catch {
