@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 @testable import FeatureBerrySDK
 #if canImport(UIKit) && canImport(ReplayKit)
@@ -20,6 +23,27 @@ private final class NotificationCounter: @unchecked Sendable {
         defer { lock.unlock() }
         return value
     }
+}
+
+private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let isFlagsRequest = request.url?.path == "/api/sdk/v1/flags"
+        let isFailure = request.url?.host == "failure.example"
+        let statusCode = isFlagsRequest ? (isFailure ? 503 : 200) : 404
+        let body = statusCode == 200
+            ? #"{"flags":{"prairie-bison":"Shipped","testing-bison":"Testing"}}"#
+            : #"{"error":"unavailable","message":"Flag service unavailable."}"#
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 @Suite struct FeatureFlagClientTests {
@@ -90,6 +114,23 @@ private final class NotificationCounter: @unchecked Sendable {
             #expect(response.features == [FeatureBerryAppFeature(id: 7, title: "Dark mode", codeword: "dark-mode")])
         }
     }
+
+    @Test func flagRequestUsesVersionedFlagsEndpoint() throws {
+        let client = FeatureBerryClient(configuration: FeatureBerryConfiguration(apiKey: "sdk-key"))
+        let request = try client.makeRequest(method: "GET", path: "/flags")
+        #expect(request.url?.path == "/api/sdk/v1/flags")
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key")
+    }
+
+    @Test func decodesFlagMapsAsEnvelopeOrDictionary() throws {
+        let expected = ["prairie-bison": FeatureBerryHorizon.shipped]
+        for data in [
+            Data(#"{"flags":{"prairie-bison":"Shipped"}}"#.utf8),
+            Data(#"{"prairie-bison":"Shipped"}"#.utf8)
+        ] {
+            #expect(try JSONDecoder().decode(FeatureBerryFlagsResponse.self, from: data).flags == expected)
+        }
+    }
 }
 
 @Suite @MainActor struct FeatureFlagEvaluationTests {
@@ -102,6 +143,91 @@ private final class NotificationCounter: @unchecked Sendable {
         }
         FeatureBerry.configure(apiKey: "sdk-key", appShortName: "sample")
         #expect(FeatureBerry.userIsTesting)
+    }
+
+    @Test func loadFlagsWaitsForServerAndPersistsTheMap() async throws {
+        let suiteName = "FeatureBerrySDKTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let previousClient = FeatureBerry.flagClient
+        let previousDefaults = FeatureBerry.flagDefaults
+        let previousFlags = FeatureBerry.flags
+        let previousError = FeatureBerry.flagsLoadError
+        let sessionConfiguration = URLSessionConfiguration.ephemeral
+        sessionConfiguration.protocolClasses = [FeatureFlagsMockProtocol.self]
+        let session = URLSession(configuration: sessionConfiguration)
+        let configuration = FeatureBerryConfiguration(
+            apiKey: "sdk-key", baseURL: URL(string: "https://portal.example")!, appGroupID: suiteName)
+        #expect(configuration.appGroupID == suiteName)
+        FeatureBerry.flagClient = FeatureBerryClient(configuration: configuration, session: session)
+        FeatureBerry.flagDefaults = defaults
+        FeatureBerry.flags = [:]
+        FeatureBerry.userIsTesting = false
+        defer {
+            FeatureBerry.flagClient = previousClient
+            FeatureBerry.flagDefaults = previousDefaults
+            FeatureBerry.flags = previousFlags
+            FeatureBerry.flagsLoadError = previousError
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let notifications = NotificationCounter()
+        let observer = NotificationCenter.default.addObserver(
+            forName: FeatureBerry.flagsDidUpdate, object: nil, queue: nil
+        ) { _ in notifications.increment() }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        await FeatureBerry.loadFlags()
+
+        #expect(FeatureBerry.flags["prairie-bison"] == .shipped)
+        #expect(FeatureBerry.Feature("prairie-bison").LiveOrUserIsTesting)
+        #expect(!FeatureBerry.Feature("testing-bison").LiveOrUserIsTesting)
+        FeatureBerry.userIsTesting = true
+        #expect(FeatureBerry.Feature("testing-bison").LiveOrUserIsTesting)
+        #expect(defaults.dictionary(forKey: "com.featureberry.sdk.flags") as? [String: String]
+            == ["prairie-bison": "Shipped", "testing-bison": "Testing"])
+        #expect(notifications.count == 1)
+        #expect(FeatureBerry.flagsLoadError.map { _ in true } == nil)
+    }
+
+    @Test func flagReadsRestorePersistedMapBeforeNetworkResponse() throws {
+        let suiteName = "FeatureBerrySDKTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let previousDefaults = FeatureBerry.flagDefaults
+        let previousFlags = FeatureBerry.flags
+        FeatureBerry.flagDefaults = defaults
+        FeatureBerry.flags = [:]
+        defaults.set(["restored": "Shipped"], forKey: "com.featureberry.sdk.flags")
+        FeatureBerry.configureFlagStorage(appGroupID: suiteName)
+        defer {
+            FeatureBerry.flagDefaults = previousDefaults
+            FeatureBerry.flags = previousFlags
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        #expect(FeatureBerry.Feature("restored").LiveOrUserIsTesting)
+    }
+
+    @Test func failedFlagLoadKeepsCachedValues() async throws {
+        let previousClient = FeatureBerry.flagClient
+        let previousFlags = FeatureBerry.flags
+        let previousError = FeatureBerry.flagsLoadError
+        let sessionConfiguration = URLSessionConfiguration.ephemeral
+        sessionConfiguration.protocolClasses = [FeatureFlagsMockProtocol.self]
+        let session = URLSession(configuration: sessionConfiguration)
+        FeatureBerry.flagClient = FeatureBerryClient(configuration: FeatureBerryConfiguration(
+            apiKey: "sdk-key", baseURL: URL(string: "https://failure.example")!), session: session)
+        FeatureBerry.flags = ["cached": .shipped]
+        FeatureBerry.flagsLoadError = nil
+        defer {
+            FeatureBerry.flagClient = previousClient
+            FeatureBerry.flags = previousFlags
+            FeatureBerry.flagsLoadError = previousError
+        }
+
+        await FeatureBerry.loadFlags()
+
+        #expect(FeatureBerry.flags == ["cached": .shipped])
+        #expect(FeatureBerry.flagsLoadError != nil)
     }
 
     #if canImport(UIKit) && canImport(ReplayKit)
@@ -227,13 +353,13 @@ private final class NotificationCounter: @unchecked Sendable {
         #expect(defaults.object(forKey: key) as? Bool == false)
     }
 
-    @Test func expiredHorizonCacheDoesNotEnableAFlag() {
+    @Test func prefetchedFlagMapRemainsAvailableAfterHorizonCacheExpiry() {
         FeatureBerry.cacheHorizon(
             .shipped,
             for: "expired",
             fetchedAt: Date().addingTimeInterval(-FeatureBerry.horizonCacheDuration - 1))
 
-        #expect(!FeatureBerry.Feature("expired").Live)
+        #expect(FeatureBerry.Feature("expired").Live)
     }
 
     @Test func refreshRequiresConfiguration() async {

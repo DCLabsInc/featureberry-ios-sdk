@@ -74,6 +74,23 @@ struct FeatureBerryAppFeaturesResponse: Decodable {
     }
 }
 
+struct FeatureBerryFlagsResponse: Decodable, Sendable {
+    let flags: [String: FeatureBerryHorizon]
+
+    private enum CodingKeys: String, CodingKey {
+        case flags
+    }
+
+    init(from decoder: Decoder) throws {
+        if let container = try? decoder.container(keyedBy: CodingKeys.self),
+           let values = try? container.decode([String: FeatureBerryHorizon].self, forKey: .flags) {
+            flags = values
+        } else {
+            flags = try decoder.singleValueContainer().decode([String: FeatureBerryHorizon].self)
+        }
+    }
+}
+
 struct FeatureBerryFeatureClient: Sendable {
     let apiKey: String
     let appShortName: String
@@ -185,15 +202,25 @@ public enum FeatureBerry {
     public static let featuresCacheDuration: TimeInterval = 12 * 60
     private static let whatsNewVersionDefaultsKey = "com.featureberry.sdk.whatsNewVersion"
     private static let whatsNewPresentationDefaultsKey = "com.featureberry.sdk.whatsNewPresentedVersion"
+    private static let flagsDefaultsKey = "com.featureberry.sdk.flags"
     static let userIsTestingDefaultsKey = "com.featureberry.sdk.userIsTesting"
     static let configurationChangedNotification = Notification.Name("FeatureBerry.configurationChanged")
 
     static var client: FeatureBerryFeatureClient?
+    static var flagClient: FeatureBerryClient?
+    static var flagDefaults = UserDefaults.standard
     private static var horizons: [String: CachedHorizon] = [:]
     private static var pendingHorizonRequests = Set<String>()
     private static var features: CachedFeatures?
     private static var isFetchingWhatsNewData = false
+    private static var flagsLoadTask: Task<[String: FeatureBerryHorizon], Error>?
+    private static var flagsLoadGeneration = 0
+    static var flags: [String: FeatureBerryHorizon] = [:]
     static var isPresentingWhatsNew = false
+    /// Posted on the main actor whenever the cached feature flag map changes.
+    public static let flagsDidUpdate = Notification.Name("FeatureBerry.flagsDidUpdate")
+    /// The most recent flag-load error, if the last fetch failed.
+    public internal(set) static var flagsLoadError: Error?
     /// Posted on the main actor after the user's testing mode changes.
     public static let userIsTestingChangedNotification = Notification.Name("FeatureBerry.userIsTestingChanged")
     /// Called on the main actor when the user's testing mode changes.
@@ -213,24 +240,101 @@ public enum FeatureBerry {
     public static var isTestingSessionEnabled: Bool { userIsTesting }
 
     /// Configure feature flags with the app's SDK API key and FeatureBerry short name.
-    /// Feature statuses are fetched as needed and cached for seven minutes.
+    /// The full flag map is prefetched and persisted to the configured app group.
     public static func configure(
         apiKey: String,
         appShortName: String,
-        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        appGroupID: String? = nil
     ) {
         horizons.removeAll()
         pendingHorizonRequests.removeAll()
         features = nil
+        flagsLoadTask?.cancel()
+        flagsLoadTask = nil
+        flagsLoadGeneration += 1
+        flagsLoadError = nil
         client = FeatureBerryFeatureClient(apiKey: apiKey, appShortName: appShortName, baseURL: baseURL)
+        flagClient = FeatureBerryClient(configuration: FeatureBerryConfiguration(
+            apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID))
+        configureFlagStorage(appGroupID: appGroupID)
         NotificationCenter.default.post(name: configurationChangedNotification, object: nil)
         Task { try? await refreshFeatures() }
+        Task { await loadFlags() }
     }
 
-    /// Returns a synchronous flag handle. A status not yet cached is fetched in the background
-    /// and evaluates to `false` until that request completes.
+    /// Returns a synchronous flag handle. Missing statuses evaluate to `false`.
     public static func Feature(_ codeword: String) -> FeatureBerryFeatureFlag {
         FeatureBerryFeatureFlag(codeword: codeword)
+    }
+
+    /// Fetches the app's complete flag map. On failure, the cached map remains available and
+    /// `flagsLoadError` contains the error.
+    public static func loadFlags() async {
+        guard let flagClient else {
+            flagsLoadError = FeatureBerryError.featureFlagsNotConfigured
+            return
+        }
+
+        let generation = flagsLoadGeneration
+        let task: Task<[String: FeatureBerryHorizon], Error>
+        if let flagsLoadTask {
+            task = flagsLoadTask
+        } else {
+            let request = Task {
+                try await flagClient.get("/flags", as: FeatureBerryFlagsResponse.self).flags
+            }
+            flagsLoadTask = request
+            task = request
+        }
+
+        do {
+            let values = try await task.value
+            guard generation == flagsLoadGeneration else { return }
+            flagsLoadTask = nil
+            flagsLoadError = nil
+            setFlags(values)
+        } catch {
+            guard generation == flagsLoadGeneration else { return }
+            flagsLoadTask = nil
+            flagsLoadError = error
+        }
+    }
+
+    static func configureFlagStorage(appGroupID: String?) {
+        flagDefaults = appGroupID.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+        setFlags(readPersistedFlags())
+    }
+
+    private static func loadPersistedFlagsIfNeeded() {
+        guard flags.isEmpty else { return }
+        setFlags(readPersistedFlags())
+    }
+
+    private static func readPersistedFlags() -> [String: FeatureBerryHorizon] {
+        guard let stored = flagDefaults.dictionary(forKey: flagsDefaultsKey) as? [String: String] else {
+            return [:]
+        }
+        let restored = stored.reduce(into: [String: FeatureBerryHorizon]()) { result, entry in
+            if let horizon = FeatureBerryHorizon(rawValue: entry.value) {
+                result[entry.key] = horizon
+            }
+        }
+        return restored
+    }
+
+    private static func setFlags(_ values: [String: FeatureBerryHorizon], persist: Bool = true) {
+        guard values != flags else { return }
+        flags = values
+        if persist {
+            flagDefaults.set(values.mapValues { $0.rawValue }, forKey: flagsDefaultsKey)
+        }
+        NotificationCenter.default.post(name: flagsDidUpdate, object: nil)
+    }
+
+    static func flagHorizon(for codeword: String) -> FeatureBerryHorizon? {
+        if flags.isEmpty { loadPersistedFlagsIfNeeded() }
+        return flags[codeword]
     }
 
     /// Fetches the app's feature list, using its 12-minute cache unless forced.
@@ -303,10 +407,15 @@ public enum FeatureBerry {
         guard let client else { throw FeatureBerryError.featureFlagsNotConfigured }
         let value = try await client.fetchHorizon(codeword: codeword)
         horizons[codeword] = CachedHorizon(value: value, fetchedAt: Date())
+        if flags.isEmpty { loadPersistedFlagsIfNeeded() }
+        var updatedFlags = flags
+        updatedFlags[codeword] = value
+        setFlags(updatedFlags)
         return value
     }
 
     static func cachedHorizon(for codeword: String) -> FeatureBerryHorizon? {
+        if let horizon = flagHorizon(for: codeword) { return horizon }
         guard let value = validHorizon(for: codeword) else {
             guard client != nil, pendingHorizonRequests.insert(codeword).inserted else { return nil }
             Task {
@@ -327,6 +436,10 @@ public enum FeatureBerry {
 
     static func cacheHorizon(_ horizon: FeatureBerryHorizon, for codeword: String, fetchedAt: Date = Date()) {
         horizons[codeword] = CachedHorizon(value: horizon, fetchedAt: fetchedAt)
+        if flags.isEmpty { loadPersistedFlagsIfNeeded() }
+        var updatedFlags = flags
+        updatedFlags[codeword] = horizon
+        setFlags(updatedFlags, persist: false)
     }
 
 }
@@ -344,7 +457,7 @@ public struct FeatureBerryFeatureFlag {
     }
 
     public var LiveOrUserIsTesting: Bool {
-        let horizon = FeatureBerry.cachedHorizon(for: codeword)
+        let horizon = FeatureBerry.flagHorizon(for: codeword)
         return horizon == .shipped || (horizon == .testing && FeatureBerry.userIsTesting)
     }
 }
