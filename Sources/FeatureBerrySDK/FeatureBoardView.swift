@@ -192,6 +192,12 @@ public struct FeatureBoardSettingsSection: View {
             Text(title)
         } footer: {
             Text("Powered by 🍓FeatureBerry")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
         }
         .task { await sdk.refreshCounts() }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
