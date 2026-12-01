@@ -258,7 +258,7 @@ public struct FeatureBoardSettingsSection: View {
         guard sheetDestination == nil else { return }
         guard FeatureBoardSDK.configuration != nil else {
             sdk.dismissDestination()
-            sdk.errorMessage = FeatureBerryError.featureFlagsNotConfigured.localizedDescription
+            sdk.openFeatureRequests()
             sheetDestination = nil
             return
         }
