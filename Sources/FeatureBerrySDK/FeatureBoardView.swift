@@ -33,7 +33,6 @@ public final class FeatureBoardSDK {
         }
     }
     var destination: Destination?
-    var isDestinationPresented = false
     @ObservationIgnored private var testingObserver: AnyCancellable?
     @ObservationIgnored private var requestGeneration = 0
     @ObservationIgnored private var countsConfiguration: FeatureBoardConfiguration?
@@ -52,7 +51,6 @@ public final class FeatureBoardSDK {
     public func openTestFeatures() { open(.testFeatures) }
     public func openUpdates() { open(.updates) }
     func dismissDestination() {
-        isDestinationPresented = false
         destination = nil
     }
 
@@ -62,7 +60,6 @@ public final class FeatureBoardSDK {
             return
         }
         self.destination = destination
-        isDestinationPresented = true
     }
 
     fileprivate static var configuration: FeatureBoardConfiguration? {
@@ -209,10 +206,10 @@ public struct FeatureBoardSettingsSection: View {
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
             Task { await sdk.refreshCounts() }
         }
-        .sheet(isPresented: Binding(
-            get: { sdk.isDestinationPresented },
-            set: { isPresented in
-                if !isPresented { sdk.dismissDestination() }
+        .sheet(item: Binding(
+            get: { sdk.destination },
+            set: { destination in
+                if destination == nil { sdk.dismissDestination() }
             }
         ), onDismiss: {
             sdk.dismissDestination()
