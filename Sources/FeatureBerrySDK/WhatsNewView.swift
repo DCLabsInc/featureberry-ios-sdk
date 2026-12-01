@@ -112,7 +112,12 @@ private struct WhatsNewView: View {
                     if release.features.contains(where: { $0.status == "Testing" }) {
                         Toggle("Show test features", isOn: Binding(
                             get: { testingEnabled },
-                            set: { testingEnabled = $0; FeatureBerry.userIsTesting = $0 }
+                            set: { value in
+                                Task {
+                                    await FeatureBerry.setUserIsTesting(value)
+                                    testingEnabled = FeatureBerry.userIsTesting
+                                }
+                            }
                         ))
                             .tint(.pink)
                     }

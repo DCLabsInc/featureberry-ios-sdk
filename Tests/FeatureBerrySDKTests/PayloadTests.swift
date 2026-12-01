@@ -78,30 +78,35 @@ import UIKit
 #endif
 
 @Suite struct DeviceIdentityTests {
-    @Test func newUsernamePersistsAndTracksVendorIDSuffix() throws {
+    @Test func nameIsEmptyUntilAcceptedThenPersistsAndTracksVendorIDSuffix() throws {
         let suite = "DeviceIdentityTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let first = try FeatureBerryIdentity.resolve(
-            vendorIdentifier: "12345678-1234-1234-1234-123456789012", defaults: defaults)
-        #expect(first.testerName.hasSuffix("9012"))
-        #expect(try FeatureBerryIdentity.resolve(vendorIdentifier: first.vendorId, defaults: defaults) == first)
+        let vendorId = "12345678-1234-1234-1234-123456789012"
+        #expect(try FeatureBerryIdentity.resolve(vendorIdentifier: vendorId, defaults: defaults).testerName.isEmpty)
+        #expect(defaults.string(forKey: FeatureBerryIdentity.usernameKey) == nil)
+
+        let suggestion = try FeatureBerryIdentity.suggestedName(vendorIdentifier: vendorId, defaults: defaults)
+        #expect(suggestion.hasSuffix("9012"))
+        FeatureBerryIdentity.accept(suggestion, defaults: defaults)
+        FeatureBerryIdentity.accept("OtherName9012", defaults: defaults)
+        let first = try FeatureBerryIdentity.resolve(vendorIdentifier: vendorId, defaults: defaults)
+        #expect(first.testerName == suggestion)
         let second = try FeatureBerryIdentity.resolve(
             vendorIdentifier: "12345678-1234-1234-1234-123456785678", defaults: defaults)
-        #expect(second.testerName == String(first.testerName.dropLast(4)) + "5678")
+        #expect(second.testerName == String(suggestion.dropLast(4)) + "5678")
     }
 
-    @Test func usernameIsPersistedAndMigratesExistingAlias() throws {
+    @Test func existingAliasIsOnlySuggestedUntilAccepted() throws {
         let suite = "DeviceIdentityTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let vendorId = "12345678-1234-1234-1234-123456789012"
         defaults.set("HappyBunny1234", forKey: "featureberry.testerName.sample")
-        let identity = try FeatureBerryIdentity.resolve(
-            vendorIdentifier: vendorId, appShortName: "sample", defaults: defaults)
-        #expect(identity.vendorId == vendorId)
-        #expect(identity.testerName == "HappyBunny9012")
-        #expect(try FeatureBerryIdentity.resolve(vendorIdentifier: vendorId, defaults: defaults) == identity)
+        #expect(try FeatureBerryIdentity.resolve(
+            vendorIdentifier: vendorId, appShortName: "sample", defaults: defaults).testerName.isEmpty)
+        #expect(try FeatureBerryIdentity.suggestedName(
+            vendorIdentifier: vendorId, appShortName: "sample", defaults: defaults) == "HappyBunny9012")
     }
 
     @Test func missingOrInvalidVendorIDDoesNotCreateAnIdentity() throws {

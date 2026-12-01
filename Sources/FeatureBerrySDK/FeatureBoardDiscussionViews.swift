@@ -173,7 +173,8 @@ private struct FeatureBoardNewBugView: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: configuration.appShortName)
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
+                appShortName: configuration.appShortName) else { return }
             try await FeatureBoardDiscussionClient(configuration: configuration).submitBug(
                 title: trimmedTitle, description: trimmedDescription.isEmpty ? nil : trimmedDescription,
                 identity: identity)
@@ -258,7 +259,8 @@ struct FeatureBoardCommentsSection: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: configuration.appShortName)
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
+                appShortName: configuration.appShortName) else { return }
             try await FeatureBoardDiscussionClient(configuration: configuration)
                 .submitComment(featureID: featureID, body: body, identity: identity)
             comment = ""

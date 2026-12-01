@@ -104,7 +104,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(FeatureBerryFeatureBoardInitialTab.testing.boardTab == .testing)
     }
 
-    @Test func boardKindsFilterFeaturesAndOrderShippedNewestFirst() throws {
+    @Test func boardKindsFilterFeaturesAndOrderUpdatesNewestFirst() throws {
         let json = """
         {"features":[
          {"id":1,"title":"Req","horizon":"Future"},
@@ -118,7 +118,30 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let all = try JSONDecoder().decode(FeatureBerryRoadmapResponse.self, from: Data(json.utf8)).features
         #expect(FeatureBoardKind.featureRequests.features(in: all).map(\.id) == [1])
         #expect(FeatureBoardKind.testing.features(in: all).map(\.id) == [3])
-        #expect(FeatureBoardKind.shipped.features(in: all).map(\.id) == [5, 4, 6])
+        #expect(FeatureBoardKind.updates.features(in: all).map(\.id) == [5, 4, 6])
+    }
+
+    @Test func reachedRequestOmitsMissingTesterNameAndSyncedStoreIsSeparate() throws {
+        let body = FeatureBerryReachedRequest(
+            appShortName: "app", codeword: "timber-bamboo", vendorId: "vendor", testerName: nil,
+            reachedAt: "2026-12-01T13:14:41Z", device: nil)
+        let json = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
+        #expect(json["codeword"] as? String == "timber-bamboo")
+        #expect(json["reachedAt"] as? String == "2026-12-01T13:14:41Z")
+        #expect(json["testerName"] == nil)
+
+        let suite = "FeatureBoardTests.synced.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = URL(string: "https://example.com")!
+        let reached = ReachedFeatures(appShortName: "app", baseURL: url, vendorId: "v", defaults: defaults)
+        let synced = ReachedFeatures(
+            appShortName: "app", baseURL: url, vendorId: "v", defaults: defaults,
+            namespace: "featureberry.reachedSynced")
+        reached.setReached(true, for: "a")
+        #expect(reached.codewords == ["a"])
+        #expect(synced.codewords.isEmpty)
     }
 
     @Test func reachedFeaturesCanBeChangedAndAreScopedToTesterAndApp() throws {

@@ -211,6 +211,7 @@ public enum FeatureBerry {
     static var flagDefaults = UserDefaults.standard
     private static var horizons: [String: CachedHorizon] = [:]
     private static var pendingHorizonRequests = Set<String>()
+    static var handledReached = Set<String>()
     private static var features: CachedFeatures?
     private static var isFetchingWhatsNewData = false
     private static var flagsLoadTask: Task<[String: FeatureBerryHorizon], Error>?
@@ -237,7 +238,27 @@ public enum FeatureBerry {
         }
     }
 
+    /// Same as `userIsTesting`, for checks such as `FeatureBerry.Feature("x").Testing && FeatureBerry.UserIsTesting`.
+    public static var UserIsTesting: Bool { userIsTesting }
+
     public static var isTestingSessionEnabled: Bool { userIsTesting }
+
+    /// Changes testing mode. The first time the user enables it they are asked to accept a tester name.
+    /// Returns the resulting state; enabling is cancelled if the user declines the name.
+    @discardableResult
+    public static func setUserIsTesting(_ enabled: Bool) async -> Bool {
+        if enabled && !userIsTesting {
+            do {
+                guard try await FeatureBerryIdentity.acceptedIdentity(appShortName: client?.appShortName) != nil else {
+                    return userIsTesting
+                }
+            } catch {
+                // Without a device identifier no name can be assigned; testing mode still works.
+            }
+        }
+        userIsTesting = enabled
+        return userIsTesting
+    }
 
     /// Configure feature flags with the app's SDK API key and FeatureBerry short name.
     /// The full flag map is prefetched and persisted to the configured app group.
@@ -250,6 +271,7 @@ public enum FeatureBerry {
         horizons.removeAll()
         pendingHorizonRequests.removeAll()
         features = nil
+        handledReached.removeAll()
         flagsLoadTask?.cancel()
         flagsLoadTask = nil
         flagsLoadGeneration += 1
@@ -452,13 +474,19 @@ public struct FeatureBerryFeatureFlag {
         FeatureBerry.cachedHorizon(for: codeword) == .shipped
     }
 
+    /// True while the feature is in Testing. When the user is also in testing mode, evaluating this
+    /// marks the feature as reached and reports it to FeatureBerry once.
     public var Testing: Bool {
-        FeatureBerry.cachedHorizon(for: codeword) == .testing
+        let isTesting = FeatureBerry.cachedHorizon(for: codeword) == .testing
+        if isTesting && FeatureBerry.userIsTesting { FeatureBerry.reportReached(codeword) }
+        return isTesting
     }
 
     public var LiveOrUserIsTesting: Bool {
         let horizon = FeatureBerry.flagHorizon(for: codeword)
-        return horizon == .shipped || (horizon == .testing && FeatureBerry.userIsTesting)
+        let isTesting = horizon == .testing && FeatureBerry.userIsTesting
+        if isTesting { FeatureBerry.reportReached(codeword) }
+        return horizon == .shipped || isTesting
     }
 }
 

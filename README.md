@@ -84,11 +84,13 @@ Customize the row icon and text colors per appearance:
 Form {
     FeatureBoardSettingsSection(title: "Feedback")
         .featureBoardSettingsColors(
-            iconLight: .pink, iconDark: .white, textLight: .black, textDark: .white)
+            iconLight: .pink, iconDark: .white, textLight: .black, textDark: .white,
+            countLight: .gray, countDark: .gray)
 }
 ```
 
-Omitted colors keep the system defaults.
+Omitted colors keep the system defaults. The section shows rows for bugs, feature
+requests, testing and **Updates**, with "Powered by 🍓FeatureBerry" underneath.
 
 Report a bug opens the device's bug list. An unread admin-comment count
 appears in red; open a bug to see its details and comments, or tap **New Bug**
@@ -126,31 +128,85 @@ tester name and receive the public SDK key in the `X-Api-Key` header.
 Each settings row opens its own list, with no status tabs: **Report a bug** shows all
 public bugs plus the user's own private bugs, **Feature requests** shows non-bug
 features that are not testing or shipped, **Test new features** shows Testing features,
-and **Shipped** shows shipped features, newest first (by `shippedAt`, `updatedAt`, or
+and **Updates** shows shipped features, newest first (by `shippedAt`, `updatedAt`, or
 `createdAt` when the roadmap provides one, otherwise highest id first). Bugs are loaded
 from the roadmap feed plus `GET /api/sdk/v1/bugs`; if `/v1/bugs` returns an error (such
-as 404) public bugs still appear. In the Testing list, tap
-the checkbox to mark a feature as reached before submitting feedback or starting
-a recording. Reached status is stored on the device per app, server, and vendor ID;
-tap again to clear it. A Testing feature with a codeword accepts feedback,
+as 404) public bugs still appear. Only the
+Feature requests list has the add (+) button, and the Updates list has no footer.
+In the Testing list the checkbox on the left is read-only: a feature is ticked when
+the app's own check marks it as reached (see "Reaching a feature" below). Reached
+status is stored on the device per app, server, and vendor ID.
+Feedback and recording need the feature to be reached. A Testing feature with a codeword accepts feedback,
 with an optional screen recording. Enabling Add Video
 asks for confirmation before recording; use the floating Stop button to finish
 and return to the feature detail. The attached video's duration is shown there;
 add feedback and submit it with the video. Successfully submitted features are
-marked with a tick in the Testing list on this device for the current tester.
+marked with a green envelope in the Testing list on this device for the current tester.
 The feedback is submitted to the test-results endpoint and the video is attached
 to the resulting test record. If the app closes or crashes before
 submission completes, reopen the same board after relaunch to recover the pending
 recording and, after a crash, its crash log. Pending board recordings must be
 resolved before starting another test session. Existing pending recordings can
 still be submitted even if they were created before reached tracking. The board
-footer shows the current tester and controls `FeatureBerry.userIsTesting`; the
-What's New testing toggle updates the same setting. The tester name is a random
-two-word alias followed by the last four numeric digits of the vendor ID, stored
-on the device; tap it to choose another. Board feedback includes
+footer shows "Voting as" (feature requests) or "Testing as" (testing) with the
+tester name, and controls `FeatureBerry.userIsTesting`; the
+What's New testing toggle updates the same setting. No name is assigned or shown
+until the user first votes, submits a bug, feature, comment or feedback, or turns
+testing on. Then a popup suggests a name (a random two-word alias followed by the
+last four numeric digits of the vendor ID) with **Rotate** and **Accept & Continue**
+buttons. After accepting, the name is stored on the device and cannot be changed.
+Requests made before a name is accepted omit `X-FeatureBerry-Tester-Name`. Use
+`await FeatureBerry.setUserIsTesting(true)` to enable testing from your own UI so the
+popup appears. Board feedback includes
 the alias in its feedback text, including when a recording is recovered. Aliases
 are generated locally and may collide across devices; globally unique names would
 require an API to reserve them.
+
+### Reaching a feature
+
+Wrap code for a feature that is being tested like this:
+
+```swift
+if FeatureBerry.Feature("timber-bamboo").Testing && FeatureBerry.UserIsTesting {
+    // show the new feature
+}
+```
+
+When the feature's status is Testing and the user is in testing mode, evaluating
+`.Testing` (or `.LiveOrUserIsTesting`) marks the feature as reached on the device,
+ticks it in the Testing list, and reports it once to the API below. A failed report
+is retried on the next launch.
+
+**Backend spec: `POST /api/sdk/v1/tests/reached`**
+
+Headers: `X-Api-Key`, `Content-Type: application/json`. Body:
+
+```json
+{
+  "appShortName": "Walkies",
+  "codeword": "timber-bamboo",
+  "vendorId": "12345678-1234-1234-1234-123456789012",
+  "testerName": "HappyBunny9012",
+  "reachedAt": "2026-12-01T13:14:41Z",
+  "device": { "deviceModel": "iPhone16,2", "osVersion": "18.1", "appVersion": "2.3.0" }
+}
+```
+
+`testerName` is omitted if the user has not accepted a name yet; `device` holds the
+same telemetry fields as test results. Behavior:
+
+- Upsert by app, codeword and vendorId. Create a Test on the Feature (Feature > Tests
+  in the portal) with status Reached, the reach time and device details. A repeat call
+  is idempotent: keep the first `reachedAt`, and fill in `testerName` if it was empty.
+- Respond `200` or `201` with `{ "testRecordId": 123, "created": true }`
+  (`created` is false on repeats). Respond `404` for an unknown codeword or app,
+  `400` for invalid input, `401` for a bad key. The SDK ignores the body.
+- When `POST /api/sdk/v1/tests/results` arrives for the same app, codeword and vendorId,
+  attach the feedback, outcome, video and rewards to that Reached test instead of
+  creating a second one (create and mark it Reached if none exists), and return the
+  same `testRecordId`.
+- Optional: return a per-device `hasReached` in the roadmap feed so a reinstall can
+  restore ticks.
 
 ### Required vendor identity API changes
 

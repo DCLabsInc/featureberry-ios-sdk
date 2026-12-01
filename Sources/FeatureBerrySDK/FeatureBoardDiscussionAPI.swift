@@ -124,7 +124,9 @@ struct FeatureBoardDiscussionClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         request.setValue(identity.vendorId, forHTTPHeaderField: "X-FeatureBerry-Vendor-Id")
-        request.setValue(identity.testerName, forHTTPHeaderField: "X-FeatureBerry-Tester-Name")
+        if !identity.testerName.isEmpty {
+            request.setValue(identity.testerName, forHTTPHeaderField: "X-FeatureBerry-Tester-Name")
+        }
         let (data, response) = try await session.data(for: request, delegate: FeatureBoardNoRedirectDelegate.shared)
         guard let http = response as? HTTPURLResponse else { throw FeatureBoardDiscussionError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {

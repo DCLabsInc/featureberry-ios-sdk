@@ -17,17 +17,17 @@ public final class FeatureBoardSDK {
     }
     public private(set) var featureRequestCount = 0
     public private(set) var testFeatureCount = 0
-    public private(set) var shippedCount = 0
+    public private(set) var updatesCount = 0
     public private(set) var errorMessage: String?
 
     enum Destination: String, Identifiable {
-        case reportBug, featureRequests, testFeatures, shipped
+        case reportBug, featureRequests, testFeatures, updates
         var id: String { rawValue }
 
         var kind: FeatureBoardKind {
             switch self {
             case .testFeatures: .testing
-            case .shipped: .shipped
+            case .updates: .updates
             case .reportBug, .featureRequests: .featureRequests
             }
         }
@@ -49,7 +49,7 @@ public final class FeatureBoardSDK {
     public func openReportBug() { open(.reportBug) }
     public func openFeatureRequests() { open(.featureRequests) }
     public func openTestFeatures() { open(.testFeatures) }
-    public func openShipped() { open(.shipped) }
+    public func openUpdates() { open(.shipped) }
 
     private func open(_ destination: Destination) {
         guard Self.configuration != nil else {
@@ -72,7 +72,7 @@ public final class FeatureBoardSDK {
         guard let configuration = Self.configuration else {
             featureRequestCount = 0
             testFeatureCount = 0
-            shippedCount = 0
+            updatesCount = 0
             countsConfiguration = nil
             errorMessage = FeatureBerryError.featureFlagsNotConfigured.localizedDescription
             return
@@ -80,7 +80,7 @@ public final class FeatureBoardSDK {
         if countsConfiguration != configuration {
             featureRequestCount = 0
             testFeatureCount = 0
-            shippedCount = 0
+            updatesCount = 0
             countsConfiguration = configuration
         }
         do {
@@ -100,7 +100,7 @@ public final class FeatureBoardSDK {
         countsConfiguration = configuration
         featureRequestCount = FeatureBoardKind.featureRequests.features(in: response.features).count
         testFeatureCount = FeatureBoardKind.testing.features(in: response.features).count
-        shippedCount = FeatureBoardKind.shipped.features(in: response.features).count
+        updatesCount = FeatureBoardKind.updates.features(in: response.features).count
     }
 
     fileprivate func clearError() { errorMessage = nil }
@@ -112,16 +112,24 @@ public struct FeatureBoardSettingsColors: Sendable, Equatable {
     public var iconDark: Color?
     public var textLight: Color?
     public var textDark: Color?
+    public var countLight: Color?
+    public var countDark: Color?
 
-    public init(iconLight: Color? = nil, iconDark: Color? = nil, textLight: Color? = nil, textDark: Color? = nil) {
+    public init(
+        iconLight: Color? = nil, iconDark: Color? = nil, textLight: Color? = nil, textDark: Color? = nil,
+        countLight: Color? = nil, countDark: Color? = nil
+    ) {
         self.iconLight = iconLight
         self.iconDark = iconDark
         self.textLight = textLight
         self.textDark = textDark
+        self.countLight = countLight
+        self.countDark = countDark
     }
 
     func icon(for scheme: ColorScheme) -> Color? { scheme == .dark ? iconDark : iconLight }
     func text(for scheme: ColorScheme) -> Color? { scheme == .dark ? textDark : textLight }
+    func count(for scheme: ColorScheme) -> Color? { scheme == .dark ? countDark : countLight }
 }
 
 private struct FeatureBoardSettingsColorsKey: EnvironmentKey {
@@ -136,16 +144,18 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Sets the icon and text colors of the Feature Board settings rows for light and dark mode.
+    /// Sets the icon, text and count-number colors of the Feature Board settings rows for light and dark mode.
     public func featureBoardSettingsColors(_ colors: FeatureBoardSettingsColors) -> some View {
         environment(\.featureBoardSettingsColors, colors)
     }
 
     public func featureBoardSettingsColors(
-        iconLight: Color? = nil, iconDark: Color? = nil, textLight: Color? = nil, textDark: Color? = nil
+        iconLight: Color? = nil, iconDark: Color? = nil, textLight: Color? = nil, textDark: Color? = nil,
+        countLight: Color? = nil, countDark: Color? = nil
     ) -> some View {
         featureBoardSettingsColors(FeatureBoardSettingsColors(
-            iconLight: iconLight, iconDark: iconDark, textLight: textLight, textDark: textDark))
+            iconLight: iconLight, iconDark: iconDark, textLight: textLight, textDark: textDark,
+            countLight: countLight, countDark: countDark))
     }
 }
 
@@ -161,7 +171,7 @@ public struct FeatureBoardSettingsSection: View {
 
     public var body: some View {
         @Bindable var sdk = sdk
-        Section(title) {
+        Section {
             FeatureBoardSettingsRow(title: "Report a bug", systemImage: "ladybug", count: nil) {
                 sdk.openReportBug()
             }
@@ -175,9 +185,13 @@ public struct FeatureBoardSettingsSection: View {
             ) {
                 sdk.openTestFeatures()
             }
-            FeatureBoardSettingsRow(title: "Shipped", systemImage: "shippingbox", count: sdk.shippedCount) {
-                sdk.openShipped()
+            FeatureBoardSettingsRow(title: "Updates", systemImage: "sparkles", count: sdk.updatesCount) {
+                sdk.openUpdates()
             }
+        } header: {
+            Text(title)
+        } footer: {
+            Text("Powered by 🍓FeatureBerry")
         }
         .task { await sdk.refreshCounts() }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
@@ -236,7 +250,7 @@ private struct FeatureBoardSettingsRow: View {
                 if let count, count > 0 {
                     Text("\(count)")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(colors.count(for: colorScheme) ?? .secondary)
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
@@ -360,7 +374,7 @@ private struct FeatureBoardView: View {
     @State private var isShowingSuggestion: Bool
     @State private var suggestionName = ""
     @State private var suggestionDescription = ""
-    @AppStorage private var testerName: String
+    @State private var testerName = ""
     @State private var votedCodewords: Set<String> = []
     @State private var testedCodewords: Set<String> = []
     @State private var reachedCodewords: Set<String> = []
@@ -377,7 +391,6 @@ private struct FeatureBoardView: View {
         self.recordingContext = recordingContext
         _kind = State(initialValue: kind)
         _isShowingSuggestion = State(initialValue: false)
-        _testerName = AppStorage(wrappedValue: "", FeatureBerryIdentity.usernameKey)
     }
 
     private var client: FeatureBoardClient {
@@ -407,14 +420,18 @@ private struct FeatureBoardView: View {
                     .font(.title2.bold())
                 Spacer()
 
-                Button {
-                    isShowingSuggestion = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.title2.weight(.medium))
-                        .frame(width: 44, height: 44)
+                if kind == .featureRequests {
+                    Button {
+                        isShowingSuggestion = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.title2.weight(.medium))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Suggest a feature")
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
                 }
-                .accessibilityLabel("Suggest a feature")
             }
             .padding(.horizontal)
 
@@ -437,7 +454,6 @@ private struct FeatureBoardView: View {
                             feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
                         hasReached: reachedCodewords.contains(
                             feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
-                        onToggleReached: { toggleReached(feature) },
                         onVote: { vote(feature) },
                         onOpen: { navigationPath.append(feature.id) })
                     .listRowSeparator(.visible)
@@ -447,7 +463,7 @@ private struct FeatureBoardView: View {
             }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                testingFooter
+                if kind != .updates { testingFooter }
             }
             .navigationBarBackButtonHidden()
             .navigationDestination(for: Int.self) { id in
@@ -505,11 +521,17 @@ private struct FeatureBoardView: View {
 
     private var testingFooter: some View {
         HStack {
-            testerIdentity(kind == .testing ? "Testing as" : "Viewing as")
+            testerIdentity(kind == .testing ? "Testing" : "Voting")
             Spacer()
             Toggle("Testing", isOn: Binding(
                 get: { userIsTesting },
-                set: { userIsTesting = $0; FeatureBerry.userIsTesting = $0 }
+                set: { value in
+                    Task {
+                        await FeatureBerry.setUserIsTesting(value)
+                        userIsTesting = FeatureBerry.userIsTesting
+                        refreshTesterName()
+                    }
+                }
             ))
             .labelsHidden()
         }
@@ -520,23 +542,34 @@ private struct FeatureBoardView: View {
         .background(Color.black.ignoresSafeArea(edges: .bottom))
     }
 
+    /// The name is only shown after the user has accepted one, and can't be changed.
     private func testerIdentity(_ prefix: String) -> some View {
         HStack {
-            Text(prefix)
-            Button {
-                do {
-                    let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
-                    testerName = BoardTesterName.generate(
-                        excluding: testerName, vendorIdentifier: identity.vendorId)
-                } catch {
-                    errorMessage = error.localizedDescription
-                }
-            } label: {
-                Text(testerName).underline()
+            Text(testerName.isEmpty ? prefix : "\(prefix) as")
+            if !testerName.isEmpty {
+                Text(testerName)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityLabel("Tester name: \(testerName)")
             }
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .accessibilityLabel("Tester name: \(testerName). Tap to change")
+        }
+    }
+
+    private func refreshTesterName() {
+        if let identity = try? FeatureBerryIdentity.current(appShortName: appShortName) {
+            testerName = identity.testerName
+        }
+    }
+
+    /// Asks the user to accept a name on their first action; returns nil if they cancel.
+    private func acceptedIdentity() async -> FeatureBerryUserIdentity? {
+        do {
+            let identity = try await FeatureBerryIdentity.acceptedIdentity(appShortName: appShortName)
+            if let identity { testerName = identity.testerName }
+            return identity
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
         }
     }
 
@@ -551,11 +584,13 @@ private struct FeatureBoardView: View {
             .navigationTitle("Suggest a Feature")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
-                testerIdentity("Suggesting as")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .foregroundStyle(.white)
-                    .padding()
-                    .background(Color.black.ignoresSafeArea(edges: .bottom))
+                if !testerName.isEmpty {
+                    testerIdentity("Suggesting")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(.white)
+                        .padding()
+                        .background(Color.black.ignoresSafeArea(edges: .bottom))
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -577,19 +612,7 @@ private struct FeatureBoardView: View {
             try FeatureBoardProgressMigration.migrate(appShortName: appShortName, baseURL: baseURL, identity: identity)
             reachedCodewords = reached.codewords
             testedCodewords = tested.codewords
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func toggleReached(_ feature: FeatureBerryRoadmapFeature) {
-        guard let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !codeword.isEmpty else { return }
-        do {
-            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
-            let store = ReachedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
-            store.setReached(!reachedCodewords.contains(codeword), for: codeword)
-            reachedCodewords = store.codewords
+            testerName = identity.testerName
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -601,6 +624,8 @@ private struct FeatureBoardView: View {
         do {
             let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
             response = try await client.fetchFeatures(identity: identity)
+            reachedCodewords = ReachedFeatures(
+                appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId).codewords
             if let response {
                 FeatureBoardSDK.shared.updateCounts(response, configuration: FeatureBoardConfiguration(
                     appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
@@ -631,7 +656,7 @@ private struct FeatureBoardView: View {
 
     private func performPendingAction(_ pendingAction: PendingAction) async {
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+            guard let identity = await acceptedIdentity() else { return }
             switch pendingAction {
             case let .vote(codeword):
                 try await client.vote(identity: identity, codeword: codeword)
@@ -764,7 +789,7 @@ struct FeatureBoardDetail: View {
                             get: { addVideo },
                             set: { value in
                                 if value && !hasReached {
-                                    message = "Mark this feature as reached using its checkbox in the Testing list before recording feedback."
+                                    message = "Use this feature in the app with Testing turned on; it is marked reached automatically. Then you can record feedback."
                                     return
                                 }
                                 addVideo = value
@@ -781,7 +806,7 @@ struct FeatureBoardDetail: View {
                         if canSubmitFeedback {
                             Task { await submitFeedback() }
                         } else {
-                            message = "Mark this feature as reached using its checkbox in the Testing list before submitting feedback."
+                            message = "Use this feature in the app with Testing turned on; it is marked reached automatically. Then you can submit feedback."
                         }
                     } label: {
                         Label("Submit feedback", systemImage: canSubmitFeedback ? "paperplane" : "lock")
@@ -818,7 +843,9 @@ struct FeatureBoardDetail: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(appShortName: appShortName) else {
+                return
+            }
             let recordingVendorId = pendingRecording?.vendorId
             if pendingRecording != nil {
                 try await sessionManager.submitBoardRecording(feedback: feedback)
@@ -846,7 +873,9 @@ struct FeatureBoardDetail: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(appShortName: appShortName) else {
+                return
+            }
             var context = BoardRecordingContext(
                 appShortName: appShortName, baseURL: baseURL, codeword: codeword,
                 email: "", feedback: feedback, testerName: identity.testerName, vendorId: identity.vendorId)
@@ -867,23 +896,18 @@ private struct FeatureBoardRow: View {
     let hasVoted: Bool
     let hasTested: Bool
     let hasReached: Bool
-    let onToggleReached: () -> Void
     let onVote: () -> Void
     let onOpen: () -> Void
 
     var body: some View {
         HStack(spacing: 14) {
             if feature.boardTab == .testing {
-                Button(action: onToggleReached) {
-                    Image(systemName: hasReached ? "checkmark.square.fill" : "square")
-                        .font(.title2)
-                        .foregroundStyle(.pink)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .disabled(feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
-                .accessibilityLabel("\(hasReached ? "Reached" : "Not reached"): \(feature.title)")
-                .accessibilityHint("Tap to change whether you reached this feature")
+                Image(systemName: hasReached ? "checkmark.square.fill" : "square")
+                    .font(.title2)
+                    .foregroundStyle(.pink)
+                    .frame(width: 44, height: 44)
+                    .accessibilityElement()
+                    .accessibilityLabel("\(hasReached ? "Reached" : "Not reached"): \(feature.title)")
             } else {
             Button(action: onVote) {
                 VStack(spacing: 8) {
@@ -919,9 +943,9 @@ private struct FeatureBoardRow: View {
                     .lineLimit(2)
                     .foregroundStyle(.primary)
                 if hasTested {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(systemName: "envelope.fill")
                         .foregroundStyle(.green)
-                        .accessibilityLabel("Tested")
+                        .accessibilityLabel("Feedback sent")
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
