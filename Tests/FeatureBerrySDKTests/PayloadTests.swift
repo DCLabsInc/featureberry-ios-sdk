@@ -165,6 +165,18 @@ import UIKit
 }
 
 @Suite struct ClientTests {
+    @Test func emptyOrPlaceholderSDKKeyIsRejected() throws {
+        let empty = FeatureBerryClient(configuration: .init(apiKey: "  "))
+        #expect(throws: FeatureBerryError.invalidSDKKey) {
+            try empty.makeRequest(method: "GET", path: "/flags")
+        }
+
+        let placeholder = FeatureBerryClient(configuration: .init(apiKey: "$(SDK_API_KEY)"))
+        #expect(throws: FeatureBerryError.invalidSDKKey) {
+            try placeholder.makeRequest(method: "GET", path: "/flags")
+        }
+    }
+
     @Test func resultRequestRejectsInsecureURL() {
         let client = FeatureBerryClient(configuration: .init(apiKey: "key", baseURL: URL(string: "http://example.com")!))
         let result = FeatureBerryTestResult(

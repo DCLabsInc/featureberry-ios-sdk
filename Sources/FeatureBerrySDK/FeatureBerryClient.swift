@@ -18,7 +18,7 @@ public struct FeatureBerryConfiguration: Sendable {
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         appGroupID: String? = nil
     ) {
-        self.apiKey = apiKey
+        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.baseURL = baseURL
         self.appGroupID = appGroupID
     }
@@ -143,6 +143,7 @@ public struct APIErrorBody: Codable, Sendable, Equatable {
 
 public enum FeatureBerryError: Error, LocalizedError, Sendable, Equatable {
     case invalidURL
+    case invalidSDKKey
     case featureFlagsNotConfigured
     case api(status: Int, body: APIErrorBody)
     case badStatus(Int)
@@ -152,6 +153,8 @@ public enum FeatureBerryError: Error, LocalizedError, Sendable, Equatable {
         switch self {
         case .invalidURL:
             "The request URL is invalid."
+        case .invalidSDKKey:
+            "A valid public SDK key is required."
         case .featureFlagsNotConfigured:
             "Feature flags have not been configured."
         case let .api(status, body):
@@ -164,6 +167,7 @@ public enum FeatureBerryError: Error, LocalizedError, Sendable, Equatable {
     var statusCode: Int? {
         switch self {
         case .invalidURL, .featureFlagsNotConfigured: nil
+        case .invalidSDKKey: nil
         case let .api(status, _), let .badStatus(status), let .http(status, _): status
         }
     }
@@ -173,6 +177,8 @@ public enum FeatureBerryError: Error, LocalizedError, Sendable, Equatable {
         switch self {
         case .invalidURL:
             return "The request URL is invalid."
+        case .invalidSDKKey:
+            return "A valid public SDK key is required."
         case .featureFlagsNotConfigured:
             return "Feature flags have not been configured."
         case let .api(status, body):
@@ -210,6 +216,10 @@ public struct FeatureBerryClient: Sendable {
 
     func makeRequest(method: String, path: String, body: Data? = nil) throws -> URLRequest {
         let trimmed = path.hasPrefix("/") ? path : "/" + path
+        guard !configuration.apiKey.isEmpty,
+              !configuration.apiKey.hasPrefix("$(") else {
+            throw FeatureBerryError.invalidSDKKey
+        }
         guard var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false) else {
             throw FeatureBerryError.invalidURL
         }
