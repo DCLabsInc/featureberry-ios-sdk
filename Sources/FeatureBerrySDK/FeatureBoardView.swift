@@ -672,10 +672,7 @@ private struct FeatureBoardView: View {
             case let .suggest(name, description):
                 try await client.suggest(FeatureBerryFeatureSuggestion(
                     appShortName: appShortName,
-                    apiKey: apiKey,
-                    vendorId: identity.vendorId,
-                    testerName: identity.testerName,
-                    featureName: name,
+                    title: name,
                     description: description.isEmpty ? nil : description),
                     identity: identity)
                 suggestionName = ""
