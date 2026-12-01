@@ -22,11 +22,6 @@ All integration examples below support iOS 18 or later. Shared SDK APIs are
 main-actor isolated: call them from the main actor in either SwiftUI or UIKit.
 
 > [!IMPORTANT]
-> Enable the **Sign in with Apple** capability on your app target (and its App ID)
-> if you enable voting, feature suggestions, or test sessions. Swift Package
-> Manager libraries cannot add this entitlement for you.
-
-> [!IMPORTANT]
 > **Test-session recordings require camera roll access if you want to save them.**
 > Add `NSPhotoLibraryAddUsageDescription` to your app's Info.plist (for example,
 > "Save your feedback session recording to Photos"). The SDK asks for add-only
@@ -83,14 +78,13 @@ Count-loading errors are shown in the section and available through
 `FeatureBerry.userIsTesting` setting. `FeatureBoardSDK.shared.isTestMode` reads
 and updates the same setting.
 
-Report a bug opens the signed-in user's bug list. An unread admin-comment count
+Report a bug opens the device's bug list. An unread admin-comment count
 appears in red; open a bug to see its details and comments, or tap **New Bug**
-to submit a report. Bug reports and their comments are private to the reporter
-and admins. Other feature and testing details show public comments and let
-signed-in users add comments. The bug list refreshes when opened, when returning
+to submit a report. The backend filters bug reports by vendor ID; this is not
+secure authentication, as explained below. Other feature and testing details
+show comments and let users add comments. The bug list refreshes when opened, when returning
 from a bug, when the app becomes active, and on pull-to-refresh; comments have a
-refresh button. Sign-in sessions are stored in the device Keychain and require
-signing in again when expired.
+refresh button. No Apple sign-in or email is required.
 
 **Backend required:** these discussion features use the proposed API contract
 below; they will report errors until the backend implements it.
@@ -113,19 +107,14 @@ FeatureBerryFeatureBoardButton(
 Here `self` is a `UIViewController`, and `apiKey` is your public SDK API key.
 Provide the public SDK API key generated for your app. Never include a privileged
 server secret in an iOS app. The board fetches roadmap features from the SDK API,
-then submits votes to `/api/sdk/v1/feature-votes` with a feature codeword and email,
-and suggestions to `/api/sdk/v1/feature-suggestions` with the app short name, email,
-feature name, and optional description. Both endpoints receive the public SDK key
-in the `X-Api-Key` header. The board stores the signed-in email per app and uses it
-to submit votes, suggestions, and testing feedback. Sign in with Apple is prompted
-when voting or submitting a suggestion without a saved email; feedback can also be
-submitted anonymously. The suggestion form displays the local tester alias, but
-suggestions are sent with the signed-in email, not the alias.
+then submits votes to `/api/sdk/v1/feature-votes` and suggestions to
+`/api/sdk/v1/feature-suggestions`. Both include the full device vendor ID and
+tester name and receive the public SDK key in the `X-Api-Key` header.
 
 The board separates Open, Testing, and Closed features. In the Testing list, tap
 the checkbox to mark a feature as reached before submitting feedback or starting
-a recording. Reached status is stored on the device per app, server, and tester
-alias; tap again to clear it. A Testing feature with a codeword accepts feedback,
+a recording. Reached status is stored on the device per app, server, and vendor ID;
+tap again to clear it. A Testing feature with a codeword accepts feedback,
 with an optional screen recording. Enabling Add Video
 asks for confirmation before recording; use the floating Stop button to finish
 and return to the feature detail. The attached video's duration is shown there;
@@ -139,40 +128,49 @@ resolved before starting another test session. Existing pending recordings can
 still be submitted even if they were created before reached tracking. The board
 footer shows the current tester and controls `FeatureBerry.userIsTesting`; the
 What's New testing toggle updates the same setting. The tester name is a random
-two-word alias stored per app; tap it to choose another. Board feedback includes
+two-word alias followed by the last four numeric digits of the vendor ID, stored
+on the device; tap it to choose another. Board feedback includes
 the alias in its feedback text, including when a recording is recovered. Aliases
 are generated locally and may collide across devices; globally unique names would
 require an API to reserve them.
 
-### Proposed bug and comment API
+### Required vendor identity API changes
 
-These endpoints are **not implemented by the SDK**; they must be implemented by
-the FeatureBerry backend. All requests use HTTPS and the public `X-Api-Key`
-header. Authenticated requests additionally send `Authorization: Bearer <token>`.
-JSON fields use camelCase. Successful writes may return any 2xx status.
+The backend must implement these changes; the SDK does not implement the
+server. Use HTTPS and the public `X-Api-Key` header, except for roadmap requests,
+which send the public key in the `apiKey` query parameter. JSON fields use camelCase.
+Identity-bearing requests do not follow redirects, so configure the final HTTPS
+API host directly. The SDK no longer uses `/api/sdk/v1/auth/apple`, bearer
+sessions, or email. The public `FeatureBerryFeatureSuggestion` initializer now
+takes `vendorId` and `testerName` instead of `email`; update existing call sites.
 
-| Method and path | Request | Required response |
-| --- | --- | --- |
-| `POST /api/sdk/v1/auth/apple` | `{ "appShortName": "...", "identityToken": "...", "nonce": "..." }` | `{ "accessToken": "...", "email": "...", "expiresIn": 3600 }`; `expiresIn` is a positive number of seconds. |
-| `GET /api/sdk/v1/bugs?appShortName=...` | Bearer token | `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1 }] }`; normal roadmap fields such as `description`, `status`, and `horizon` may also be returned. |
-| `POST /api/sdk/v1/feature-suggestions` | Bearer token and `{ "appShortName": "...", "email": "...", "featureName": "...", "description": "...", "isBug": true }`; description is optional. | 2xx. Associate the bug with the authenticated user, not the supplied email. Preserve the existing unauthenticated suggestion behavior for non-bug requests. |
-| `GET /api/sdk/v1/features/{id}/comments?appShortName=...` | Bearer token for a bug; public SDK key for other features | `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }`. Return the complete thread in chronological order. |
-| `POST /api/sdk/v1/features/{id}/comments` | Bearer token and `{ "body": "..." }` | 2xx. The backend derives the author and role from the session. |
-| `POST /api/sdk/v1/features/{id}/comments/read` | Bearer token and `{ "lastAdminCommentId": 8 }` | 2xx. Mark admin comments read through this ID for this user, without marking later comments read. |
+| Method and path | Request and required response |
+| --- | --- |
+| `GET /api/sdk/roadmap/features?appShortName=...&apiKey=...` | The interactive board sends `X-FeatureBerry-Vendor-Id` and `X-FeatureBerry-Tester-Name` so `hasVoted` can be device-specific. Count-only requests omit these headers. |
+| `POST /api/sdk/v1/feature-votes` | `{ "appShortName": "...", "codeword": "...", "vendorId": "...", "testerName": "..." }`; return 2xx. |
+| `POST /api/sdk/v1/feature-suggestions` | `{ "appShortName": "...", "vendorId": "...", "testerName": "...", "featureName": "...", "description": "...", "isBug": true }`; `description` and `isBug` are optional. Associate bug ownership with the app and vendor ID; return 2xx. |
+| `POST /api/sdk/v1/tests/results` | Accept `vendorId` and `testerName` instead of `testerEmail` alongside the existing test result fields. Return the existing `testRecordId` response; handle any rewards using this device identity. |
+| `GET /api/sdk/v1/bugs?appShortName=...` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1 }] }`, including any available roadmap detail fields. Filter by app and vendor ID. |
+| `GET /api/sdk/v1/features/{id}/comments?appShortName=...` | With identity headers, return `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }` in chronological order. |
+| `POST /api/sdk/v1/features/{id}/comments` | With identity headers, accept `{ "appShortName": "...", "body": "..." }`; return 2xx. |
+| `POST /api/sdk/v1/features/{id}/comments/read` | With identity headers, accept `{ "appShortName": "...", "lastAdminCommentId": 8 }`; persist a read marker for the app and vendor ID without marking later comments read. |
 
-The backend must validate the Apple token's signature, issuer, audience,
-expiration, and nonce (the SHA-256 hash of the supplied raw nonce), prevent
-replay, and issue a scoped, expiring session. Return 401 for an expired or
-invalid session. The `email` in the auth response must come from the verified
-identity or its server-side account; Apple may not return an email again on
-later sign-ins. Scope every lookup and write to the app and authenticated user.
-Only the reporter and admins may access a bug or its comments, and the bug-list
-endpoint must return only the authenticated reporter's bugs. The public roadmap
-endpoint must not expose private bugs. Other feature
-comments are visible to app users; only authenticated users can add comments.
-Unread counts and read markers must be stored per user on the server so they
-follow the user across devices. Do not rely on an email, `isBug`, author role,
-or feature ID supplied by the client for authorization.
+Bug and comment requests carry the full ID in `X-FeatureBerry-Vendor-Id` and
+the current alias in `X-FeatureBerry-Tester-Name`. Treat the alias as display
+metadata, not a unique identifier; it can change or collide. Determine admin
+roles through the server's own admin authentication, not client-supplied names.
+Keep bug reports out of the public roadmap and filter bug threads by app and
+vendor ID. Store unread markers on the server keyed by that same device ID.
+
+**Security and lifecycle:** a vendor ID and the public SDK key are not
+credentials. Anyone who obtains or supplies another vendor ID can impersonate
+that device and access its bug reports or comments; filtering is not secure
+privacy or authorization. The ID is device-specific, does not follow a person
+across devices, and may change after all apps from the vendor are removed. It
+may be unavailable while a device is locked, in which case the SDK reports an
+error rather than inventing an ID. Existing email-based server records cannot be
+reliably mapped to a vendor ID without a separate verified migration. Update the
+host app's privacy disclosures for transmitting the vendor ID.
 
 ## Feature flags and testing mode
 
@@ -550,19 +548,13 @@ The session menu shows **Pass** and **Fail** buttons. Validation is enforced bef
 - Pass requires all checklist items to be ticked.
 - Fail requires feedback text.
 - Feedback-only submissions omit `outcome`.
-- Testers can sign in with Apple to fill in their email address.
-
-Apps using the Apple sign-in button must enable the **Sign in with Apple**
-capability for their app target in Xcode. Swift Package Manager libraries cannot
-add this app entitlement. Apple may only provide the tester's email on the first
-authorization. If authorization fails with error 1000, verify that the capability
-is enabled for the host app's target and its App ID.
+- The SDK supplies the vendor ID and generated tester name; no email is required.
 
 On submit, the SDK will post results to:
 
 - `POST https://portal.featureberry.com/api/sdk/v1/tests/results`
 
-Payload (JSON) includes test type, codeword, tester email, optional outcome,
+Payload (JSON) includes test type, codeword, vendor ID, tester name, optional outcome,
 optional feedback, and checked checklist keys. The response contains a
 `testRecordId`. The session recording, when available, is then uploaded as
 `multipart/form-data` in a field named `video` to:

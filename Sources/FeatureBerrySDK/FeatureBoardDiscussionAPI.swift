@@ -3,12 +3,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-struct FeatureBoardDiscussionSession: Codable, Sendable {
-    let accessToken: String
-    let email: String
-    let expiresAt: Date
-}
-
 struct FeatureBoardBug: Decodable, Identifiable, Sendable {
     let feature: FeatureBerryRoadmapFeature
     let unreadAdminCommentCount: Int
@@ -39,7 +33,8 @@ struct FeatureBoardComment: Decodable, Identifiable, Sendable {
     var isAdmin: Bool { authorRole.lowercased() == "admin" }
 }
 
-private final class FeatureBoardNoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class FeatureBoardNoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = FeatureBoardNoRedirectDelegate()
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
@@ -50,7 +45,7 @@ private final class FeatureBoardNoRedirectDelegate: NSObject, URLSessionTaskDele
 
 struct FeatureBoardDiscussionClient: Sendable {
     private static let defaultSession = URLSession(
-        configuration: .ephemeral, delegate: FeatureBoardNoRedirectDelegate(), delegateQueue: nil)
+        configuration: .ephemeral, delegate: FeatureBoardNoRedirectDelegate.shared, delegateQueue: nil)
 
     let configuration: FeatureBoardConfiguration
     private let session: URLSession
@@ -60,78 +55,56 @@ struct FeatureBoardDiscussionClient: Sendable {
         self.session = session
     }
 
-    private struct AuthenticationRequest: Encodable {
-        let appShortName: String
-        let identityToken: String
-        let nonce: String
-    }
-
-    private struct AuthenticationResponse: Decodable {
-        let accessToken: String
-        let email: String
-        let expiresIn: TimeInterval
-    }
-
     private struct BugResponse: Decodable { let bugs: [FeatureBoardBug] }
     private struct CommentResponse: Decodable { let comments: [FeatureBoardComment] }
-    private struct CommentRequest: Encodable { let body: String }
-    private struct ReadRequest: Encodable { let lastAdminCommentId: Int }
+    private struct CommentRequest: Encodable { let appShortName: String; let body: String }
+    private struct ReadRequest: Encodable { let appShortName: String; let lastAdminCommentId: Int }
 
-    func authenticate(identityToken: String, nonce: String) async throws -> FeatureBoardDiscussionSession {
-        let body = try JSONEncoder().encode(AuthenticationRequest(
-            appShortName: configuration.appShortName, identityToken: identityToken, nonce: nonce))
-        let data = try await send(path: "/api/sdk/v1/auth/apple", method: "POST", body: body)
-        let response = try JSONDecoder().decode(AuthenticationResponse.self, from: data)
-        guard !response.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !response.email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              response.expiresIn.isFinite, response.expiresIn > 0 else {
-            throw FeatureBoardDiscussionError.invalidSession
-        }
-        return FeatureBoardDiscussionSession(
-            accessToken: response.accessToken, email: response.email,
-            expiresAt: Date().addingTimeInterval(response.expiresIn))
-    }
-
-    func fetchBugs(token: String) async throws -> [FeatureBoardBug] {
+    func fetchBugs(identity: FeatureBerryUserIdentity) async throws -> [FeatureBoardBug] {
         let data = try await send(
             path: "/api/sdk/v1/bugs", method: "GET",
-            query: [URLQueryItem(name: "appShortName", value: configuration.appShortName)], token: token)
+            query: [URLQueryItem(name: "appShortName", value: configuration.appShortName)], identity: identity)
         return try JSONDecoder().decode(BugResponse.self, from: data).bugs
     }
 
-    func submitBug(title: String, description: String?, email: String, token: String) async throws {
+    func submitBug(title: String, description: String?, identity: FeatureBerryUserIdentity) async throws {
         let suggestion = FeatureBerryFeatureSuggestion(
-            appShortName: configuration.appShortName, apiKey: configuration.apiKey, email: email,
+            appShortName: configuration.appShortName, apiKey: configuration.apiKey,
+            vendorId: identity.vendorId, testerName: identity.testerName,
             featureName: title, description: description, isBug: true)
         _ = try await send(
             path: FeatureBoardClient.suggestionPath, method: "POST",
-            body: JSONEncoder().encode(suggestion), token: token)
+            body: JSONEncoder().encode(suggestion), identity: identity)
     }
 
-    func fetchComments(featureID: Int, token: String?) async throws -> [FeatureBoardComment] {
+    func fetchComments(featureID: Int, identity: FeatureBerryUserIdentity) async throws -> [FeatureBoardComment] {
         let data = try await send(
             path: "/api/sdk/v1/features/\(featureID)/comments", method: "GET",
-            query: [URLQueryItem(name: "appShortName", value: configuration.appShortName)], token: token)
+            query: [URLQueryItem(name: "appShortName", value: configuration.appShortName)], identity: identity)
         return try JSONDecoder().decode(CommentResponse.self, from: data).comments
     }
 
-    func submitComment(featureID: Int, body: String, token: String) async throws {
+    func submitComment(featureID: Int, body: String, identity: FeatureBerryUserIdentity) async throws {
         _ = try await send(
             path: "/api/sdk/v1/features/\(featureID)/comments", method: "POST",
-            body: JSONEncoder().encode(CommentRequest(body: body)), token: token)
+            body: JSONEncoder().encode(CommentRequest(appShortName: configuration.appShortName, body: body)),
+            identity: identity)
     }
 
-    func markRead(featureID: Int, lastAdminCommentID: Int, token: String) async throws {
+    func markRead(featureID: Int, lastAdminCommentID: Int, identity: FeatureBerryUserIdentity) async throws {
         _ = try await send(
             path: "/api/sdk/v1/features/\(featureID)/comments/read", method: "POST",
-            body: JSONEncoder().encode(ReadRequest(lastAdminCommentId: lastAdminCommentID)), token: token)
+            body: JSONEncoder().encode(ReadRequest(
+                appShortName: configuration.appShortName, lastAdminCommentId: lastAdminCommentID)),
+            identity: identity)
     }
 
     private func send(
-        path: String, method: String, query: [URLQueryItem] = [], body: Data? = nil, token: String? = nil
+        path: String, method: String, query: [URLQueryItem] = [], body: Data? = nil,
+        identity: FeatureBerryUserIdentity
     ) async throws -> Data {
         guard configuration.baseURL.scheme?.lowercased() == "https",
-              configuration.baseURL.host != nil,
+              configuration.baseURL.host?.isEmpty == false,
               configuration.baseURL.user == nil, configuration.baseURL.password == nil,
               var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false) else {
             throw FeatureBerryError.invalidURL
@@ -145,8 +118,9 @@ struct FeatureBoardDiscussionClient: Sendable {
         request.setValue(configuration.apiKey, forHTTPHeaderField: "X-Api-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let (data, response) = try await session.data(for: request)
+        request.setValue(identity.vendorId, forHTTPHeaderField: "X-FeatureBerry-Vendor-Id")
+        request.setValue(identity.testerName, forHTTPHeaderField: "X-FeatureBerry-Tester-Name")
+        let (data, response) = try await session.data(for: request, delegate: FeatureBoardNoRedirectDelegate.shared)
         guard let http = response as? HTTPURLResponse else { throw FeatureBoardDiscussionError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             throw FeatureBerryError.make(statusCode: http.statusCode, responseBody: data)
@@ -156,13 +130,11 @@ struct FeatureBoardDiscussionClient: Sendable {
 }
 
 enum FeatureBoardDiscussionError: LocalizedError {
-    case invalidSession, invalidResponse, keychain(Int32)
+    case invalidResponse
 
     var errorDescription: String? {
         switch self {
-        case .invalidSession: "The server returned an invalid sign-in session."
         case .invalidResponse: "The server returned an invalid response."
-        case let .keychain(status): "Unable to access the FeatureBerry sign-in session (Keychain error \(status))."
         }
     }
 }
