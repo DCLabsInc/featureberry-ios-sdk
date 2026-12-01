@@ -232,10 +232,10 @@ public enum FeatureBerry {
 
     /// Whether the user has opted in to testing features, persisted on this device across app launches.
     public static var userIsTesting: Bool {
-        get { UserDefaults.standard.bool(forKey: userIsTestingDefaultsKey) }
+        get { flagDefaults.bool(forKey: userIsTestingDefaultsKey) }
         set {
             guard newValue != userIsTesting else { return }
-            UserDefaults.standard.set(newValue, forKey: userIsTestingDefaultsKey)
+            flagDefaults.set(newValue, forKey: userIsTestingDefaultsKey)
             NotificationCenter.default.post(name: userIsTestingChangedNotification, object: nil)
             onUserIsTestingChanged?(newValue)
             if newValue { reportReachedForTestingFlags() }

@@ -31,14 +31,31 @@ struct FeatureBoardBugReportsView: View {
                         Button {
                             path.append(bug.id)
                         } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(bug.feature.title).foregroundStyle(.primary)
+                            HStack(spacing: 14) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text(bug.feature.title)
+                                            .font(.headline)
+                                            .lineLimit(2)
+                                            .foregroundStyle(.primary)
+                                        Spacer(minLength: 0)
+                                    }
+                                    if let description = bug.feature.description, !description.isEmpty {
+                                        Text(description)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
                                     if let status = bug.feature.horizon ?? bug.feature.status {
-                                        Text(status).font(.caption).foregroundStyle(.secondary)
+                                        Text(status)
+                                            .font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(statusBackground(status), in: Capsule())
+                                            .foregroundStyle(statusForeground(status))
                                     }
                                 }
-                                Spacer()
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 if bug.unreadAdminCommentCount > 0 {
                                     Text("\(bug.unreadAdminCommentCount)")
                                         .font(.caption.bold())
@@ -48,10 +65,15 @@ struct FeatureBoardBugReportsView: View {
                                         .background(.red, in: Capsule())
                                         .accessibilityLabel("\(bug.unreadAdminCommentCount) unread admin comments")
                                 }
-                                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
                             }
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .listRowSeparator(.visible)
                     }
+                    .listStyle(.plain)
                     .refreshable { await loadBugs() }
                     .overlay(alignment: .top) {
                         if let message {
@@ -143,6 +165,22 @@ struct FeatureBoardBugReportsView: View {
             guard !Task.isCancelled, generation == requestGeneration else { return }
             message = error.localizedDescription
         }
+    }
+
+    private func statusBackground(_ status: String) -> Color {
+        let value = status.lowercased()
+        if value.contains("progress") { return Color.blue.opacity(0.16) }
+        if value.contains("testing") { return Color.yellow.opacity(0.22) }
+        if value.contains("shipped") || value.contains("closed") { return Color.green.opacity(0.16) }
+        return Color.gray.opacity(0.16)
+    }
+
+    private func statusForeground(_ status: String) -> Color {
+        let value = status.lowercased()
+        if value.contains("progress") { return .blue }
+        if value.contains("testing") { return .pink }
+        if value.contains("shipped") || value.contains("closed") { return .green }
+        return .secondary
     }
 }
 

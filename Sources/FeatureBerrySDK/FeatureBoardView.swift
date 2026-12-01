@@ -217,7 +217,8 @@ public struct FeatureBoardSettingsSection: View {
         .sheet(item: Binding(
             get: { sheetDestination },
             set: { destination in
-                if let destination { sheetDestination = destination }
+                sheetDestination = destination
+                if destination == nil { sdk.dismissDestination() }
             }
         ), onDismiss: {
             sheetDestination = nil
