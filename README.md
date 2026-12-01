@@ -167,15 +167,18 @@ require an API to reserve them.
 Wrap code for a feature that is being tested like this:
 
 ```swift
-if FeatureBerry.Feature("timber-bamboo").Testing && FeatureBerry.UserIsTesting {
+if FeatureBerry.Feature("timber-bamboo").Testing {
     // show the new feature
 }
 ```
 
-When the feature's status is Testing and the user is in testing mode, evaluating
-`.Testing` (or `.LiveOrUserIsTesting`) marks the feature as reached on the device,
-ticks it in the Testing list, and reports it once to the API below. A failed report
-is retried on the next launch.
+`.Testing` passes only when the feature's status is Testing and the user is in testing
+mode. When it passes, evaluating it marks the feature as reached on the device, ticks
+it in the Testing list, and reports it once to the API below. A failed report is retried
+on the next launch. Enabling testing mode reports all currently Testing feature
+codewords, so a reached record is created with the accepted tester name even before
+each flag is evaluated. `.LiveOrUserIsTesting` remains available for code that should pass
+for shipped features or opted-in testing features.
 
 **Backend spec: `POST /api/sdk/v1/tests/reached`**
 
@@ -187,13 +190,12 @@ Headers: `X-Api-Key`, `Content-Type: application/json`. Body:
   "codeword": "timber-bamboo",
   "vendorId": "12345678-1234-1234-1234-123456789012",
   "testerName": "HappyBunny9012",
-  "reachedAt": "2026-12-01T13:14:41Z",
-  "device": { "deviceModel": "iPhone16,2", "osVersion": "18.1", "appVersion": "2.3.0" }
+  "reachedAt": "2026-12-01T13:14:41Z"
 }
 ```
 
-`testerName` is omitted if the user has not accepted a name yet; `device` holds the
-same telemetry fields as test results. Behavior:
+`testerName` is omitted if the user has not accepted a name yet. `reachedAt` must be UTC.
+Behavior:
 
 - Upsert by app, codeword and vendorId. Create a Test on the Feature (Feature > Tests
   in the portal) with status Reached, the reach time and device details. A repeat call
@@ -221,9 +223,10 @@ takes `vendorId` and `testerName` instead of `email`; update existing call sites
 | Method and path | Request and required response |
 | --- | --- |
 | `GET /api/sdk/roadmap/features?appShortName=...&apiKey=...` | The interactive board sends `X-FeatureBerry-Vendor-Id` and `X-FeatureBerry-Tester-Name` so `hasVoted` can be device-specific. Count-only requests omit these headers. |
-| `POST /api/sdk/v1/feature-votes` | `{ "appShortName": "...", "codeword": "...", "vendorId": "...", "testerName": "..." }`; return 2xx. |
-| `POST /api/sdk/v1/feature-suggestions` | `{ "appShortName": "...", "vendorId": "...", "testerName": "...", "featureName": "...", "description": "...", "isBug": true }`; `description` and `isBug` are optional. Associate bug ownership with the app and vendor ID; return 2xx. |
-| `POST /api/sdk/v1/tests/results` | Accept `vendorId` and `testerName` instead of `testerEmail` alongside the existing test result fields. Return the existing `testRecordId` response; handle any rewards using this device identity. |
+| `POST /api/sdk/v1/feature-votes` | `{ "appShortName": "...", "codeword": "..." }`; send `X-FeatureBerry-Vendor-Id` and optional `X-FeatureBerry-Tester-Name`; return 2xx. |
+| `POST /api/sdk/v1/submissions/features` | `{ "appShortName": "...", "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers; return 2xx. |
+| `POST /api/sdk/v1/submissions/bugs` | `{ "appShortName": "...", "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers; return 2xx. |
+| `POST /api/sdk/v1/tests/results` | `{ "appShortName": "...", "codeword": "...", "vendorId": "...", "testerName": "...", "outcome": "pass", "feedback": "..." }`; outcome is optional and must be `pass` or `fail`; feedback is required for fail. Return `{ "testRecordId": 123 }`. |
 | `GET /api/sdk/v1/bugs?appShortName=...` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1 }] }`, including any available roadmap detail fields. Filter by app and vendor ID. |
 | `GET /api/sdk/v1/features/{id}/comments?appShortName=...` | With identity headers, return `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }` in chronological order. |
 | `POST /api/sdk/v1/features/{id}/comments` | With identity headers, accept `{ "appShortName": "...", "body": "..." }`; return 2xx. |
@@ -306,8 +309,9 @@ Add the UIKit method inside your `AppDelegate`. Both examples configure flags
 before using flags or What's New; session configuration is separate.
 
 `.Live` is true when a feature's Horizon status is `Shipped`; `.Testing` is true
-when its status is `Testing`, regardless of the user's opt-in. `.LiveOrUserIsTesting`
-is true for shipped features, or for testing features when the user has opted in.
+when its status is `Testing` and the user has opted in to testing mode.
+`.LiveOrUserIsTesting` is true for shipped features, or for testing features
+when the user has opted in.
 It reads from the prefetched map, falling back to the persisted map and then
 `false` when no status is available. If code must wait for the initial network
 fetch, call `await FeatureBerry.loadFlags()` before reading the flag.

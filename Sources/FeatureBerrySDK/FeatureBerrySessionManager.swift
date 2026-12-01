@@ -524,7 +524,8 @@ public final class FeatureBerrySessionManager: ObservableObject {
                 testerName: identity.testerName,
                 outcome: outcome,
                 feedback: feedback,
-                checkedItems: checkedItems)
+                checkedItems: checkedItems,
+                appShortName: FeatureBerry.client?.appShortName)
             try await self.submit(result)
         }
         let host = UIHostingController(rootView: view)

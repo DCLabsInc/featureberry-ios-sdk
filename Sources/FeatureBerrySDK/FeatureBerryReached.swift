@@ -7,7 +7,6 @@ struct FeatureBerryReachedRequest: Encodable, Sendable {
     let vendorId: String
     let testerName: String?
     let reachedAt: String
-    let device: FeatureBerryDeviceTelemetry?
 }
 
 extension FeatureBerry {
@@ -21,8 +20,19 @@ extension FeatureBerry {
     static func reportReached(_ codeword: String) {
         let codeword = codeword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !codeword.isEmpty, !handledReached.contains(codeword),
-              let client, let flagClient,
-              let identity = try? FeatureBerryIdentity.current(appShortName: client.appShortName) else { return }
+              let client, let flagClient else { return }
+
+        guard let identity = try? FeatureBerryIdentity.current(appShortName: client.appShortName) else { return }
+        if identity.testerName.isEmpty {
+            let appShortName = client.appShortName
+            Task { @MainActor in
+                guard let identity = try? await FeatureBerryIdentity.acceptedIdentity(appShortName: appShortName),
+                      !identity.testerName.isEmpty
+                else { return }
+                reportReached(codeword)
+            }
+            return
+        }
         handledReached.insert(codeword)
 
         let reached = ReachedFeatures(
@@ -39,11 +49,13 @@ extension FeatureBerry {
 
         let appShortName = client.appShortName
         Task {
-            let telemetry = await FeatureBerryDeviceTelemetry.collect()
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime]
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
             let body = FeatureBerryReachedRequest(
                 appShortName: appShortName, codeword: codeword, vendorId: identity.vendorId,
                 testerName: identity.testerName.isEmpty ? nil : identity.testerName,
-                reachedAt: ISO8601DateFormatter().string(from: Date()), device: telemetry)
+                reachedAt: formatter.string(from: Date()))
             do {
                 _ = try await flagClient.send(method: "POST", path: reachedPath, body: JSONEncoder().encode(body))
                 synced.setReached(true, for: codeword)

@@ -123,7 +123,8 @@ struct BoardRecordingContext: Codable, Sendable {
         let submittedFeedback = "Testing as \(name)\n\n\(feedback)"
         return FeatureBerryTestResult(
             testType: .feature, codeword: codeword, vendorId: id, testerName: name,
-            outcome: nil, feedback: submittedFeedback, checkedItems: [])
+            outcome: nil, feedback: submittedFeedback, checkedItems: [],
+            appShortName: appShortName)
     }
 }
 
@@ -459,8 +460,7 @@ struct FeatureBoardClient: Sendable {
         return try makeV1PostRequest(
             path: Self.votesPath,
             body: JSONEncoder().encode(Vote(
-                appShortName: configuration.appShortName, codeword: codeword,
-                vendorId: identity.vendorId, testerName: identity.testerName)),
+                appShortName: configuration.appShortName, codeword: codeword)),
             identity: identity)
     }
 
@@ -516,8 +516,6 @@ struct FeatureBoardClient: Sendable {
     private struct Vote: Encodable {
         let appShortName: String
         let codeword: String
-        let vendorId: String
-        let testerName: String
     }
 
     private static func validate(response: URLResponse, data: Data) throws {

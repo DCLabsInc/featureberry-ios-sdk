@@ -127,7 +127,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
     @Test func reachedRequestOmitsMissingTesterNameAndSyncedStoreIsSeparate() throws {
         let body = FeatureBerryReachedRequest(
             appShortName: "app", codeword: "timber-bamboo", vendorId: "vendor", testerName: nil,
-            reachedAt: "2026-12-01T13:14:41Z", device: nil)
+            reachedAt: "2026-12-01T13:14:41Z")
         let json = try #require(
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
         #expect(json["codeword"] as? String == "timber-bamboo")
@@ -291,8 +291,8 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(request.url?.path == "/api/sdk/v1/feature-votes")
         #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key")
         #expect(json["codeword"] == "dark-mode")
-        #expect(json["vendorId"] == "vendor-1")
-        #expect(json["testerName"] == "HappyBunny9012")
+        #expect(json["vendorId"] == nil)
+        #expect(json["testerName"] == nil)
         #expect(json["email"] == nil)
     }
 
@@ -414,12 +414,13 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(restored.featureId == 7)
         #expect(restored.featureTitle == "Dark mode")
         #expect(request.url?.path == "/api/sdk/v1/tests/results")
-        #expect(json["testType"] as? String == "Feature")
+        #expect(json["appShortName"] as? String == "StepDog")
         #expect(json["codeword"] as? String == "dark-mode")
         #expect(json["testerEmail"] == nil)
         #expect(json["vendorId"] as? String == "vendor-1")
         #expect(json["feedback"] as? String == "Testing as HappyBunny9012\n\nThe screen flickers")
-        #expect((json["checkedItems"] as? [String]) == [])
+        #expect(json["checkedItems"] == nil)
+        #expect(json["testType"] == nil)
     }
 
     @Test func boardRecordingContextDecodesOlderSessions() throws {
