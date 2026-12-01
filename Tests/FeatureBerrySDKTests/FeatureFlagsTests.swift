@@ -134,6 +134,27 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
 }
 
 @Suite @MainActor struct FeatureFlagEvaluationTests {
+    @Test func testingModeUsesConfiguredSharedDefaults() throws {
+        let suiteName = "FeatureBerrySDKTests.userIsTesting.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let previousDefaults = FeatureBerry.flagDefaults
+        defer {
+            FeatureBerry.flagDefaults = previousDefaults
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        FeatureBerry.configureFlagStorage(appGroupID: suiteName)
+        FeatureBerry.userIsTesting = false
+        #expect(!FeatureBerry.userIsTesting)
+
+        FeatureBerry.userIsTesting = true
+        #expect(FeatureBerry.userIsTesting)
+        #expect(defaults.bool(forKey: FeatureBerry.userIsTestingDefaultsKey))
+
+        defaults.set(false, forKey: FeatureBerry.userIsTestingDefaultsKey)
+        #expect(!FeatureBerry.userIsTesting)
+    }
+
     @Test func configuringPreservesTestingMode() {
         let previousClient = FeatureBerry.client
         FeatureBerry.userIsTesting = true
