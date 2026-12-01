@@ -513,7 +513,10 @@ public final class FeatureBerrySessionManager: ObservableObject {
         guard let test = currentTest else { return }
         let view = ChecklistMenuView(test: test, sessionManager: self, initialFeedback: initialFeedback) { [weak self] outcome, feedback, checkedItems in
             guard let self, let configuration = self.configuration else { return }
-            let identity = try FeatureBerryIdentity.current(appShortName: FeatureBerry.client?.appShortName)
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
+                appShortName: FeatureBerry.client?.appShortName) else {
+                throw FeatureBerryIdentityError.nameDeclined
+            }
             let result = FeatureBerryTestResult(
                 testType: configuration.testType,
                 codeword: configuration.codeword,

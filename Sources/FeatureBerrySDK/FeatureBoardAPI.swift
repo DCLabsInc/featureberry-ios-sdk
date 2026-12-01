@@ -12,13 +12,13 @@ enum FeatureBoardTab: CaseIterable {
 
 /// The list shown by a board opened from the settings rows.
 enum FeatureBoardKind {
-    case featureRequests, testing, shipped
+    case featureRequests, testing, updates
 
     var title: String {
         switch self {
         case .featureRequests: "Feature requests"
         case .testing: "Test new features"
-        case .shipped: "Shipped"
+        case .updates: "Updates"
         }
     }
 
@@ -26,16 +26,16 @@ enum FeatureBoardKind {
         switch self {
         case .featureRequests: "No feature requests yet"
         case .testing: "Nothing to test right now"
-        case .shipped: "Nothing shipped yet"
+        case .updates: "No updates yet"
         }
     }
 
-    /// Non-bug features for this board; Shipped is newest first.
+    /// Non-bug features for this board; Updates (shipped features) is newest first.
     func features(in all: [FeatureBerryRoadmapFeature]) -> [FeatureBerryRoadmapFeature] {
         switch self {
         case .featureRequests: return all.filter { !$0.isBug && $0.boardTab == .open }
         case .testing: return all.filter { !$0.isBug && $0.boardTab == .testing }
-        case .shipped:
+        case .updates:
             return all.filter { !$0.isBug && $0.boardTab == .closed }.sorted {
                 switch ($0.sortDate, $1.sortDate) {
                 case let (a?, b?) where a != b: return a > b
@@ -153,11 +153,13 @@ struct ReachedFeatures {
     let baseURL: URL
     let vendorId: String
     var defaults: UserDefaults = .standard
+    /// `featureberry.reachedFeatures` tracks reached features; `featureberry.reachedSynced` tracks those the server acknowledged.
+    var namespace = "featureberry.reachedFeatures"
 
     private var key: String {
         let scope = [appShortName, baseURL.absoluteString, vendorId]
         let encoded = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? ""
-        return "featureberry.reachedFeatures.\(encoded)"
+        return "\(namespace).\(encoded)"
     }
 
     var codewords: Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
@@ -451,7 +453,9 @@ struct FeatureBoardClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let identity {
             request.setValue(identity.vendorId, forHTTPHeaderField: "X-FeatureBerry-Vendor-Id")
-            request.setValue(identity.testerName, forHTTPHeaderField: "X-FeatureBerry-Tester-Name")
+            if !identity.testerName.isEmpty {
+                request.setValue(identity.testerName, forHTTPHeaderField: "X-FeatureBerry-Tester-Name")
+            }
         }
         return request
     }
