@@ -39,20 +39,20 @@ struct FeatureBoardBugReportsView: View {
                                             .lineLimit(2)
                                             .foregroundStyle(.primary)
                                         Spacer(minLength: 0)
-                                        if let status = bug.feature.horizon ?? bug.feature.status {
-                                            Text(status)
-                                                .font(.caption.weight(.semibold))
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 5)
-                                                .background(statusBackground(status), in: Capsule())
-                                                .foregroundStyle(statusForeground(status))
-                                        }
                                     }
                                     if let description = bug.feature.description, !description.isEmpty {
                                         Text(description)
                                             .font(.subheadline)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
+                                    }
+                                    if let status = bug.feature.horizon ?? bug.feature.status {
+                                        Text(status)
+                                            .font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(statusBackground(status), in: Capsule())
+                                            .foregroundStyle(statusForeground(status))
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)

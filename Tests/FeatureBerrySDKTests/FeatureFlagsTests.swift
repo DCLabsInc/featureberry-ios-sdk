@@ -325,7 +325,7 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         FeatureBerry.onUserIsTestingChanged = { value in
             changes.append(value)
             #expect(FeatureBerry.userIsTesting == value)
-            #expect(UserDefaults.standard.bool(forKey: FeatureBerry.userIsTestingDefaultsKey) == value)
+            #expect(FeatureBerry.flagDefaults.bool(forKey: FeatureBerry.userIsTestingDefaultsKey) == value)
         }
         defer {
             FeatureBerry.onUserIsTestingChanged = nil
