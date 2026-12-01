@@ -70,7 +70,9 @@ jobs:
               '{appShortName:$app,title:"SDK validation - disposable feature",description:"Created by GitHub Actions key validation. Safe to delete."}')")
           echo "Feature submission status: $status"
           if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
-            echo "::error::Berry_Key was rejected for feature submission (HTTP $status)"
+            detail=$(jq -r '.message // .error // .' /tmp/feature.json 2>/dev/null | head -c 500)
+            [ -n "$detail" ] || detail="No response body"
+            echo "::error::Berry_Key was rejected for feature submission (HTTP $status): $detail"
             exit 1
           fi
           echo "Feature submission accepted"
@@ -90,7 +92,9 @@ jobs:
               '{appShortName:$app,title:"SDK validation - disposable bug",description:"Created by GitHub Actions key validation. Safe to delete."}')")
           echo "Bug submission status: $status"
           if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
-            echo "::error::Berry_Key was rejected for bug submission (HTTP $status)"
+            detail=$(jq -r '.message // .error // .' /tmp/bug.json 2>/dev/null | head -c 500)
+            [ -n "$detail" ] || detail="No response body"
+            echo "::error::Berry_Key was rejected for bug submission (HTTP $status): $detail"
             exit 1
           fi
           echo "Bug submission accepted"
