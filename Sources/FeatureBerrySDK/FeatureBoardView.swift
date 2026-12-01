@@ -167,6 +167,7 @@ extension View {
 public struct FeatureBoardSettingsSection: View {
     private let title: String
     @State private var sdk = FeatureBoardSDK.shared
+    @State private var sheetDestination: FeatureBoardSDK.Destination?
 
     public init(title: String = "XXX") {
         self.title = title
@@ -176,20 +177,20 @@ public struct FeatureBoardSettingsSection: View {
         @Bindable var sdk = sdk
         Section {
             FeatureBoardSettingsRow(title: "Report a bug", systemImage: "ladybug", count: nil) {
-                sdk.openReportBug()
+                open(.reportBug)
             }
             FeatureBoardSettingsRow(title: "Feature requests", systemImage: "lightbulb", count: sdk.featureRequestCount) {
-                sdk.openFeatureRequests()
+                open(.featureRequests)
             }
             FeatureBoardSettingsRow(
                 title: sdk.isTestMode ? "Testing new features" : "Test new features",
                 systemImage: sdk.isTestMode ? "flask.fill" : "flask",
                 count: sdk.testFeatureCount
             ) {
-                sdk.openTestFeatures()
+                open(.testFeatures)
             }
             FeatureBoardSettingsRow(title: "Updates", systemImage: "sparkles", count: sdk.updatesCount) {
-                sdk.openUpdates()
+                open(.updates)
             }
         } header: {
             Text(title)
@@ -206,16 +207,24 @@ public struct FeatureBoardSettingsSection: View {
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
             Task { await sdk.refreshCounts() }
         }
+        .onChange(of: sdk.destination) { _, destination in
+            if destination == nil {
+                sheetDestination = nil
+            } else if sheetDestination == nil {
+                sheetDestination = destination
+            }
+        }
         .sheet(item: Binding(
-            get: { sdk.destination },
+            get: { sheetDestination },
             set: { destination in
-                if destination == nil { sdk.dismissDestination() }
+                if let destination { sheetDestination = destination }
             }
         ), onDismiss: {
+            sheetDestination = nil
             sdk.dismissDestination()
             Task { await sdk.refreshCounts() }
         }) { _ in
-            if let destination = sdk.destination {
+            if let destination = sheetDestination {
                 if let configuration = FeatureBoardSDK.configuration {
                     Group {
                         if destination == .reportBug {
@@ -243,6 +252,23 @@ public struct FeatureBoardSettingsSection: View {
         } message: {
             Text(sdk.errorMessage ?? "")
         }
+    }
+
+    private func open(_ destination: FeatureBoardSDK.Destination) {
+        guard sheetDestination == nil else { return }
+        guard FeatureBoardSDK.configuration != nil else {
+            sdk.dismissDestination()
+            sdk.errorMessage = FeatureBerryError.featureFlagsNotConfigured.localizedDescription
+            sheetDestination = nil
+            return
+        }
+        switch destination {
+        case .reportBug: sdk.openReportBug()
+        case .featureRequests: sdk.openFeatureRequests()
+        case .testFeatures: sdk.openTestFeatures()
+        case .updates: sdk.openUpdates()
+        }
+        sheetDestination = destination
     }
 }
 

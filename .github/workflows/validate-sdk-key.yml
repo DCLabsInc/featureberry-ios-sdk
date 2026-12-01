@@ -35,6 +35,23 @@ jobs:
             echo "::error::Berry_Key secret is missing"
             exit 1
           fi
+          if [[ "$BERRY_KEY" == *'$('* ]] || [[ "$BERRY_KEY" == "YOUR_CLIENT_API_KEY" ]]; then
+            echo "::error::Berry_Key contains an unresolved or placeholder key"
+            exit 1
+          fi
+          if [[ "$BERRY_KEY" != bb_public_* ]]; then
+            echo "::error::Berry_Key must be an app public bb_public_... key, not an empty key or owner bb_... key"
+            exit 1
+          fi
+
+      - name: Explain iOS public key configuration
+        if: failure()
+        shell: bash
+        run: |
+          echo "::error::That message means the SDK received no key, an empty key, the unresolved placeholder \$(SDK_API_KEY), or an owner bb_... key instead of an app public bb_public_... key."
+          echo "::error::Set SDK_API_KEY = bb_public_... in Config.xcconfig, add SDKAPIKey = \$(SDK_API_KEY) to Info.plist, assign Config.xcconfig to the app target for Debug and Release, and rebuild."
+          echo "::error::The GitHub Berry_Key secret does not configure the iOS plist."
+          echo "::error::Verify with: plutil -p path/to/MyApp.app/Info.plist | grep SDKAPIKey"
 
       - name: Validate key against roadmap API
         shell: bash
@@ -74,6 +91,13 @@ jobs:
             detail=$(jq -r '.message // .error // .' /tmp/feature.json 2>/dev/null | head -c 500)
             [ -n "$detail" ] || detail="No response body"
             echo "::error::Berry_Key was rejected for feature submission (HTTP $status): $detail"
+            if [ "$status" = "401" ]; then
+              echo "::error::That message means the SDK received no key, an empty key, the unresolved placeholder \$(SDK_API_KEY), or an owner bb_... key instead of an app public bb_public_... key."
+              echo "::error::Set SDK_API_KEY = bb_public_... in Config.xcconfig, add SDKAPIKey = \$(SDK_API_KEY) to Info.plist, assign Config.xcconfig to the app target for Debug and Release, and rebuild."
+              echo "::error::The GitHub Berry_Key secret does not configure the iOS plist."
+              echo "::error::Verify with: plutil -p path/to/MyApp.app/Info.plist | grep SDKAPIKey"
+              echo "::error::The output must contain the resolved bb_public_... value, not \$(SDK_API_KEY)."
+            fi
             exit 1
           fi
           echo "Feature submission accepted"
@@ -96,6 +120,13 @@ jobs:
             detail=$(jq -r '.message // .error // .' /tmp/bug.json 2>/dev/null | head -c 500)
             [ -n "$detail" ] || detail="No response body"
             echo "::error::Berry_Key was rejected for bug submission (HTTP $status): $detail"
+            if [ "$status" = "401" ]; then
+              echo "::error::That message means the SDK received no key, an empty key, the unresolved placeholder \$(SDK_API_KEY), or an owner bb_... key instead of an app public bb_public_... key."
+              echo "::error::Set SDK_API_KEY = bb_public_... in Config.xcconfig, add SDKAPIKey = \$(SDK_API_KEY) to Info.plist, assign Config.xcconfig to the app target for Debug and Release, and rebuild."
+              echo "::error::The GitHub Berry_Key secret does not configure the iOS plist."
+              echo "::error::Verify with: plutil -p path/to/MyApp.app/Info.plist | grep SDKAPIKey"
+              echo "::error::The output must contain the resolved bb_public_... value, not \$(SDK_API_KEY)."
+            fi
             exit 1
           fi
           echo "Bug submission accepted"
