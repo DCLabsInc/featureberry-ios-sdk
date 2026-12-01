@@ -56,7 +56,13 @@ private final class BoardObservationCounter: @unchecked Sendable {
         sdk.openUpdates()
         #expect(sdk.destination == .updates)
         #expect(sdk.destination?.kind == .updates)
-        sdk.destination = nil
+        sdk.dismissDestination()
+        #expect(sdk.destination == nil)
+        #expect(!sdk.isDestinationPresented)
+        sdk.openUpdates()
+        #expect(sdk.destination == .updates)
+        #expect(sdk.isDestinationPresented)
+        sdk.dismissDestination()
         FeatureBerry.userIsTesting = false
         let testingChanges = BoardObservationCounter()
         withObservationTracking {

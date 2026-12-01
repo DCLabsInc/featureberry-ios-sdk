@@ -33,6 +33,7 @@ public final class FeatureBoardSDK {
         }
     }
     var destination: Destination?
+    var isDestinationPresented = false
     @ObservationIgnored private var testingObserver: AnyCancellable?
     @ObservationIgnored private var requestGeneration = 0
     @ObservationIgnored private var countsConfiguration: FeatureBoardConfiguration?
@@ -50,6 +51,10 @@ public final class FeatureBoardSDK {
     public func openFeatureRequests() { open(.featureRequests) }
     public func openTestFeatures() { open(.testFeatures) }
     public func openUpdates() { open(.updates) }
+    func dismissDestination() {
+        isDestinationPresented = false
+        destination = nil
+    }
 
     private func open(_ destination: Destination) {
         guard Self.configuration != nil else {
@@ -57,6 +62,7 @@ public final class FeatureBoardSDK {
             return
         }
         self.destination = destination
+        isDestinationPresented = true
     }
 
     fileprivate static var configuration: FeatureBoardConfiguration? {
@@ -203,25 +209,33 @@ public struct FeatureBoardSettingsSection: View {
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
             Task { await sdk.refreshCounts() }
         }
-        .sheet(item: $sdk.destination, onDismiss: {
+        .sheet(isPresented: Binding(
+            get: { sdk.isDestinationPresented },
+            set: { isPresented in
+                if !isPresented { sdk.dismissDestination() }
+            }
+        ), onDismiss: {
+            sdk.dismissDestination()
             Task { await sdk.refreshCounts() }
-        }) { destination in
-            if let configuration = FeatureBoardSDK.configuration {
-                Group {
-                    if destination == .reportBug {
-                        FeatureBoardBugReportsView(configuration: configuration)
-                    } else {
-                        FeatureBoardView(
-                            appShortName: configuration.appShortName,
-                            apiKey: configuration.apiKey,
-                            baseURL: configuration.baseURL,
-                            kind: destination.kind)
+        }) {
+            if let destination = sdk.destination {
+                if let configuration = FeatureBoardSDK.configuration {
+                    Group {
+                        if destination == .reportBug {
+                            FeatureBoardBugReportsView(configuration: configuration)
+                        } else {
+                            FeatureBoardView(
+                                appShortName: configuration.appShortName,
+                                apiKey: configuration.apiKey,
+                                baseURL: configuration.baseURL,
+                                kind: destination.kind)
+                        }
                     }
-                }
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
-            } else {
-                Text(FeatureBerryError.featureFlagsNotConfigured.localizedDescription)
+                } else {
+                    Text(FeatureBerryError.featureFlagsNotConfigured.localizedDescription)
+                }
             }
         }
         .alert("Feature Board", isPresented: Binding(
