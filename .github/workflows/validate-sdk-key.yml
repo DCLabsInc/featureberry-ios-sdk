@@ -25,6 +25,7 @@ jobs:
       BERRY_KEY: ${{ secrets.Berry_Key }}
       APP_SHORT_NAME: ${{ inputs.app_short_name }}
       TEST_POSTING: ${{ inputs.test_posting }}
+      VENDOR_ID: 12345678-1234-1234-1234-123456789012
 
     steps:
       - name: Validate secret is available
@@ -40,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           status=$(curl --silent --show-error --output /tmp/roadmap.json --write-out '%{http_code}' \
-            --get 'https://portal.featureberry.com/api/sdk/roadmap/features' \
+            --get 'https://portal.featureberry.com/api/sdk/app/features' \
             --data-urlencode "appShortName=$APP_SHORT_NAME" \
             --data-urlencode "apiKey=$BERRY_KEY")
 
@@ -64,7 +65,7 @@ jobs:
             --request POST 'https://portal.featureberry.com/api/sdk/v1/submissions/features' \
             --header "X-Api-Key: $BERRY_KEY" \
             --header 'Content-Type: application/json' \
-            --header 'X-FeatureBerry-Vendor-Id: github-actions-sdk-validation' \
+            --header "X-FeatureBerry-Vendor-Id: $VENDOR_ID" \
             --header 'X-FeatureBerry-Tester-Name: SDK validation' \
             --data "$(jq -cn --arg app "$APP_SHORT_NAME" \
               '{appShortName:$app,title:"SDK validation - disposable feature",description:"Created by GitHub Actions key validation. Safe to delete."}')")
@@ -86,7 +87,7 @@ jobs:
             --request POST 'https://portal.featureberry.com/api/sdk/v1/submissions/bugs' \
             --header "X-Api-Key: $BERRY_KEY" \
             --header 'Content-Type: application/json' \
-            --header 'X-FeatureBerry-Vendor-Id: github-actions-sdk-validation' \
+            --header "X-FeatureBerry-Vendor-Id: $VENDOR_ID" \
             --header 'X-FeatureBerry-Tester-Name: SDK validation' \
             --data "$(jq -cn --arg app "$APP_SHORT_NAME" \
               '{appShortName:$app,title:"SDK validation - disposable bug",description:"Created by GitHub Actions key validation. Safe to delete."}')")
