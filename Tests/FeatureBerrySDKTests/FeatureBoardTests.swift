@@ -29,7 +29,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let button = FeatureBerryFeatureBoardButton.init(appShortName:apiKey:baseURL:title:)
         let present = FeatureBerryFeatureBoard.present(from:appShortName:apiKey:baseURL:)
         let suggestion = FeatureBerryFeatureSuggestion.init(
-            appShortName:apiKey:vendorId:testerName:featureName:description:isBug:)
+            appShortName:title:description:)
         _ = button
         _ = present
         _ = suggestion
@@ -231,8 +231,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(throws: FeatureBerryError.invalidURL) { try insecure.makeFeaturesRequest(identity: identity) }
         #expect(throws: FeatureBerryError.invalidURL) { try insecure.makeVoteRequest(identity: identity, codeword: "x") }
         let suggestion = FeatureBerryFeatureSuggestion(
-            appShortName: "app", apiKey: "key", vendorId: identity.vendorId, testerName: identity.testerName,
-            featureName: "Feature")
+            appShortName: "app", title: "Feature")
         #expect(throws: FeatureBerryError.invalidURL) { try insecure.makeSuggestionRequest(suggestion) }
     }
 
@@ -243,23 +242,23 @@ private final class BoardObservationCounter: @unchecked Sendable {
             baseURL: URL(string: "https://portal.featureberry.com")!))
         let request = try client.makeSuggestionRequest(FeatureBerryFeatureSuggestion(
             appShortName: "StepDog",
-            apiKey: "sdk-key",
-            vendorId: "vendor-1", testerName: "HappyBunny9012",
-            featureName: "Dark mode",
+            title: "Dark mode",
             description: "Use a dark theme"))
         let body = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
 
         #expect(request.httpMethod == "POST")
-        #expect(request.url?.path == "/api/sdk/v1/feature-suggestions")
+        #expect(request.url?.path == "/api/sdk/v1/submissions/features")
         #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key")
         #expect(json["appShortName"] as? String == "StepDog")
         #expect(json["appId"] == nil)
         #expect(json["apiKey"] == nil)
         #expect(json["email"] == nil)
-        #expect(json["vendorId"] as? String == "vendor-1")
-        #expect(json["testerName"] as? String == "HappyBunny9012")
-        #expect(json["featureName"] as? String == "Dark mode")
+        #expect(json["vendorId"] == nil)
+        #expect(json["testerName"] == nil)
+        #expect(json["title"] as? String == "Dark mode")
+        #expect(json["featureName"] == nil)
+        #expect(json["isBug"] == nil)
         #expect(json["description"] as? String == "Use a dark theme")
     }
 
@@ -270,9 +269,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
             baseURL: URL(string: "https://portal.featureberry.com")!))
         let request = try client.makeSuggestionRequest(FeatureBerryFeatureSuggestion(
             appShortName: "StepDog",
-            apiKey: "sdk-key",
-            vendorId: "vendor-1", testerName: "HappyBunny9012",
-            featureName: "Dark mode"))
+            title: "Dark mode"))
         let body = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
 

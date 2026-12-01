@@ -375,43 +375,28 @@ public struct FeatureBerryRoadmapResponse: Decodable, Sendable {
 
 public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
     public let appShortName: String
-    public let apiKey: String
-    public let vendorId: String
-    public let testerName: String
-    public let featureName: String
+    public let title: String
     public let description: String?
-    public let isBug: Bool
 
     public init(
-        appShortName: String, apiKey: String, vendorId: String, testerName: String,
-        featureName: String, description: String? = nil, isBug: Bool = false
+        appShortName: String, title: String, description: String? = nil
     ) {
         self.appShortName = appShortName
-        self.apiKey = apiKey
-        self.vendorId = vendorId
-        self.testerName = testerName
-        self.featureName = featureName
+        self.title = title
         self.description = description
-        self.isBug = isBug
     }
 
     private enum CodingKeys: String, CodingKey {
         case appShortName
-        case vendorId
-        case testerName
-        case featureName
+        case title
         case description
-        case isBug
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(appShortName, forKey: .appShortName)
-        try container.encode(vendorId, forKey: .vendorId)
-        try container.encode(testerName, forKey: .testerName)
-        try container.encode(featureName, forKey: .featureName)
+        try container.encode(title, forKey: .title)
         try container.encodeIfPresent(description, forKey: .description)
-        if isBug { try container.encode(true, forKey: .isBug) }
     }
 }
 
@@ -423,7 +408,7 @@ struct FeatureBoardConfiguration: Sendable, Equatable {
 
 struct FeatureBoardClient: Sendable {
     static let featuresPath = "/api/sdk/roadmap/features"
-    static let suggestionPath = "/api/sdk/v1/feature-suggestions"
+    static let suggestionPath = "/api/sdk/v1/submissions/features"
     static let votesPath = "/api/sdk/v1/feature-votes"
     private let configuration: FeatureBoardConfiguration
     private let session: URLSession
