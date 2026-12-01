@@ -113,6 +113,10 @@ struct FeatureBoardDiscussionClient: Sendable {
         path: String, method: String, query: [URLQueryItem] = [], body: Data? = nil,
         identity: FeatureBerryUserIdentity
     ) async throws -> Data {
+        guard !configuration.apiKey.isEmpty,
+              !configuration.apiKey.hasPrefix("$(") else {
+            throw FeatureBerryError.invalidSDKKey
+        }
         guard configuration.baseURL.scheme?.lowercased() == "https",
               configuration.baseURL.host?.isEmpty == false,
               configuration.baseURL.user == nil, configuration.baseURL.password == nil,

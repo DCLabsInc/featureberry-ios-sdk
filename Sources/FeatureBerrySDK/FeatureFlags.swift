@@ -103,7 +103,7 @@ struct FeatureBerryFeatureClient: Sendable {
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         session: URLSession = .shared
     ) {
-        self.apiKey = apiKey
+        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.appShortName = appShortName
         self.baseURL = baseURL
         self.session = session
@@ -166,6 +166,9 @@ struct FeatureBerryFeatureClient: Sendable {
     private func makeRequest(path: String, query: [URLQueryItem]) throws -> URLRequest {
         guard baseURL.scheme?.lowercased() == "https" else {
             throw FeatureBerryError.invalidURL
+        }
+        guard !apiKey.isEmpty, !apiKey.hasPrefix("$(") else {
+            throw FeatureBerryError.invalidSDKKey
         }
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw FeatureBerryError.invalidURL

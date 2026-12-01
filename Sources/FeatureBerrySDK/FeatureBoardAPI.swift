@@ -405,6 +405,12 @@ struct FeatureBoardConfiguration: Sendable, Equatable {
     let appShortName: String
     let apiKey: String
     let baseURL: URL
+
+    init(appShortName: String, apiKey: String, baseURL: URL) {
+        self.appShortName = appShortName
+        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.baseURL = baseURL
+    }
 }
 
 struct FeatureBoardClient: Sendable {
@@ -420,6 +426,10 @@ struct FeatureBoardClient: Sendable {
     }
 
     func makeFeaturesRequest(identity: FeatureBerryUserIdentity? = nil) throws -> URLRequest {
+        guard !configuration.apiKey.isEmpty,
+              !configuration.apiKey.hasPrefix("$(") else {
+            throw FeatureBerryError.invalidSDKKey
+        }
         if identity != nil, (configuration.baseURL.scheme?.lowercased() != "https"
             || configuration.baseURL.host?.isEmpty != false
             || configuration.baseURL.user != nil || configuration.baseURL.password != nil) {
@@ -469,6 +479,10 @@ struct FeatureBoardClient: Sendable {
         body: Data,
         identity: FeatureBerryUserIdentity? = nil
     ) throws -> URLRequest {
+        guard !configuration.apiKey.isEmpty,
+              !configuration.apiKey.hasPrefix("$(") else {
+            throw FeatureBerryError.invalidSDKKey
+        }
         guard configuration.baseURL.scheme?.lowercased() == "https",
               configuration.baseURL.host?.isEmpty == false,
               configuration.baseURL.user == nil, configuration.baseURL.password == nil,
