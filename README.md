@@ -175,10 +175,12 @@ host app's privacy disclosures for transmitting the vendor ID.
 ## Feature flags and testing mode
 
 Configure feature flags once during startup with your SDK API key and the app's FeatureBerry short
-name. Statuses are checked through the Horizon API and cached for seven minutes;
-the app feature list is cached for twelve minutes. A flag check is synchronous,
-so a feature whose status has not been loaded yet evaluates to `false` while the
-SDK fetches it in the background.
+name. The SDK prefetches all feature statuses from `/api/sdk/v1/flags` and caches
+them in memory. Pass your app group identifier to share the cache across launches
+and app extensions. Call `await FeatureBerry.loadFlags()` when startup must wait
+for the latest server values; a failed fetch leaves the cached map available.
+Individual Horizon requests still use a seven-minute cache, and the app feature
+list is cached for twelve minutes.
 
 **SwiftUI:** Configure from your app's initialization:
 
@@ -192,7 +194,10 @@ struct MyApp: App {
         guard let apiKey = FeatureBerryAppConfiguration.apiKey() else {
             fatalError("Missing SDKAPIKey in Info.plist")
         }
-        FeatureBerry.configure(apiKey: apiKey, appShortName: "YOUR_APP_SHORT_NAME")
+        FeatureBerry.configure(
+            apiKey: apiKey,
+            appShortName: "YOUR_APP_SHORT_NAME",
+            appGroupID: "group.com.yourcompany.yourapp")
     }
 
     var body: some Scene {
@@ -215,7 +220,10 @@ func application(
         print("Missing SDKAPIKey in Info.plist")
         return false
     }
-    FeatureBerry.configure(apiKey: apiKey, appShortName: "YOUR_APP_SHORT_NAME")
+    FeatureBerry.configure(
+        apiKey: apiKey,
+        appShortName: "YOUR_APP_SHORT_NAME",
+        appGroupID: "group.com.yourcompany.yourapp")
     return true
 }
 ```
@@ -226,6 +234,9 @@ before using flags or What's New; session configuration is separate.
 `.Live` is true when a feature's Horizon status is `Shipped`; `.Testing` is true
 when its status is `Testing`, regardless of the user's opt-in. `.LiveOrUserIsTesting`
 is true for shipped features, or for testing features when the user has opted in.
+It reads from the prefetched map, falling back to the persisted map and then
+`false` when no status is available. If code must wait for the initial network
+fetch, call `await FeatureBerry.loadFlags()` before reading the flag.
 The app controls `FeatureBerry.userIsTesting`; starting a configured test session
 also enables it. Configuring the SDK, backgrounding, and finishing a session do
 not change it. The setting defaults to `false` and is stored on the device across

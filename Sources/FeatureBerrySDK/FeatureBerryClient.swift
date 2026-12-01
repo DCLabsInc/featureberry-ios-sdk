@@ -11,10 +11,16 @@ public struct FeatureBerryConfiguration: Sendable {
     /// "iOS SDK API key" generated in FeatureBerry Settings.
     public var apiKey: String
     public var baseURL: URL
+    public var appGroupID: String?
 
-    public init(apiKey: String, baseURL: URL = FeatureBerryConfiguration.defaultBaseURL) {
+    public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        appGroupID: String? = nil
+    ) {
         self.apiKey = apiKey
         self.baseURL = baseURL
+        self.appGroupID = appGroupID
     }
 }
 
