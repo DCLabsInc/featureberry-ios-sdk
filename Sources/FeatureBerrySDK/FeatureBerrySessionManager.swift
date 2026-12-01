@@ -355,7 +355,6 @@ public final class FeatureBerrySessionManager: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         #endif
         guard let configuration, !isActive, CrashReporter.boardContext == nil else { return }
-        FeatureBerry.userIsTesting = true
         checkedItems.removeAll()
         Task { @MainActor in
             // If the definition can't be fetched, fall back to the feedback-only flow.

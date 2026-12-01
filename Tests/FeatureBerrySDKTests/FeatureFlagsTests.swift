@@ -231,7 +231,7 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
     }
 
     #if canImport(UIKit) && canImport(ReplayKit)
-    @Test func startingConfiguredSessionEnablesTestingMode() {
+    @Test func startingConfiguredSessionPreservesTestingMode() {
         FeatureBerry.onUserIsTestingChanged = nil
         FeatureBerry.userIsTesting = false
         var changes: [Bool] = []
@@ -247,8 +247,8 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
 
         manager.configure(apiKey: "sdk-key", testType: .feature, codeword: "test", checklistItems: [])
         manager.startSession(presentingFrom: UIViewController())
-        #expect(FeatureBerry.userIsTesting)
-        #expect(changes == [true])
+        #expect(!FeatureBerry.userIsTesting)
+        #expect(changes.isEmpty)
     }
     #endif
 
