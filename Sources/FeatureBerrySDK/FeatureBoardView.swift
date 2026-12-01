@@ -49,7 +49,7 @@ public final class FeatureBoardSDK {
     public func openReportBug() { open(.reportBug) }
     public func openFeatureRequests() { open(.featureRequests) }
     public func openTestFeatures() { open(.testFeatures) }
-    public func openUpdates() { open(.shipped) }
+    public func openUpdates() { open(.updates) }
 
     private func open(_ destination: Destination) {
         guard Self.configuration != nil else {
