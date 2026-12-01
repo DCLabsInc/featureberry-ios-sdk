@@ -67,7 +67,7 @@ struct FeatureBoardBugReportsView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } }
             }
             .safeAreaInset(edge: .bottom) {
-                Button("New Bug") { showingNewBug = true }
+                Button("New Bug") { Task { await startNewBug() } }
                     .buttonStyle(.borderedProminent)
                     .tint(.pink)
                     .frame(maxWidth: .infinity)
@@ -95,6 +95,17 @@ struct FeatureBoardBugReportsView: View {
                 showingNewBug = false
                 Task { await loadBugs() }
             }
+        }
+    }
+
+    /// Makes sure the user has accepted a tester name before the bug form opens.
+    private func startNewBug() async {
+        do {
+            guard try await FeatureBerryIdentity.acceptedIdentity(
+                appShortName: configuration.appShortName) != nil else { return }
+            showingNewBug = true
+        } catch {
+            message = error.localizedDescription
         }
     }
 
