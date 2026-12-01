@@ -170,7 +170,6 @@ private struct FeatureBoardNewBugView: View {
 @MainActor
 struct FeatureBoardCommentsSection: View {
     let featureID: Int
-    let isBug: Bool
     let configuration: FeatureBoardConfiguration
     @State private var comments: [FeatureBoardComment] = []
     @State private var comment = ""
@@ -221,9 +220,10 @@ struct FeatureBoardCommentsSection: View {
             let values = try await client.fetchComments(featureID: featureID, identity: identity)
             guard !Task.isCancelled, generation == requestGeneration else { return }
             comments = values
-            if isBug, let lastAdminComment = values.last(where: \.isAdmin) {
-                try await client.markRead(
-                    featureID: featureID, lastAdminCommentID: lastAdminComment.id, identity: identity)
+            if try await client.markAdminCommentsRead(featureID: featureID, comments: values, identity: identity) {
+                if FeatureBoardSDK.configuration == configuration {
+                    await FeatureBoardSDK.shared.refreshUnreadAdminComments()
+                }
             }
             guard !Task.isCancelled, generation == requestGeneration else { return }
             message = nil

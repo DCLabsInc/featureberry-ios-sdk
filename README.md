@@ -86,6 +86,27 @@ show comments and let users add comments. The bug list refreshes when opened, wh
 from a bug, when the app becomes active, and on pull-to-refresh; comments have a
 refresh button. No Apple sign-in or email is required.
 
+To show an unread-comment indicator in your own settings view:
+
+```swift
+if FeatureBerry.newAdminComment {
+    Image(systemName: "circle.fill")
+        .foregroundStyle(.red)
+}
+```
+
+`FeatureBoardSDK.shared.hasNewAdminComment` exposes the same observable value;
+`unreadAdminCommentCount` is `nil` until the first successful fetch. Configure
+FeatureBerry before checking it. The SDK refreshes on configuration and when the
+app becomes active, but does not poll while it remains open. Call
+`await FeatureBoardSDK.shared.refreshUnreadAdminComments()` to refresh manually;
+check `unreadAdminCommentErrorMessage` for failures. An error retains the last
+successful count for the current configuration. UIKit apps can observe
+`FeatureBerry.newAdminCommentChangedNotification` on the main actor.
+Opening a bug or feature discussion requests a read marker through the last
+admin comment returned, then refreshes the indicator. Read-marker failures
+are shown in the discussion.
+
 **Backend required:** these discussion features use the proposed API contract
 below; they will report errors until the backend implements it.
 
@@ -151,9 +172,10 @@ takes `vendorId` and `testerName` instead of `email`; update existing call sites
 | `POST /api/sdk/v1/feature-suggestions` | `{ "appShortName": "...", "vendorId": "...", "testerName": "...", "featureName": "...", "description": "...", "isBug": true }`; `description` and `isBug` are optional. Associate bug ownership with the app and vendor ID; return 2xx. |
 | `POST /api/sdk/v1/tests/results` | Accept `vendorId` and `testerName` instead of `testerEmail` alongside the existing test result fields. Return the existing `testRecordId` response; handle any rewards using this device identity. |
 | `GET /api/sdk/v1/bugs?appShortName=...` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1 }] }`, including any available roadmap detail fields. Filter by app and vendor ID. |
+| `GET /api/sdk/v1/comments/unread?appShortName=...` | With identity headers, return `{ "unreadAdminCommentCount": 3 }`, a nonnegative integer count of unread admin comments on features and bugs submitted by this app and vendor ID. |
 | `GET /api/sdk/v1/features/{id}/comments?appShortName=...` | With identity headers, return `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }` in chronological order. |
 | `POST /api/sdk/v1/features/{id}/comments` | With identity headers, accept `{ "appShortName": "...", "body": "..." }`; return 2xx. |
-| `POST /api/sdk/v1/features/{id}/comments/read` | With identity headers, accept `{ "appShortName": "...", "lastAdminCommentId": 8 }`; persist a read marker for the app and vendor ID without marking later comments read. |
+| `POST /api/sdk/v1/features/{id}/comments/read` | With identity headers, accept `{ "appShortName": "...", "lastAdminCommentId": 8 }`; for bugs and ordinary features, persist a read marker for the app and vendor ID without marking later comments read. |
 
 Bug and comment requests carry the full ID in `X-FeatureBerry-Vendor-Id` and
 the current alias in `X-FeatureBerry-Tester-Name`. Treat the alias as display

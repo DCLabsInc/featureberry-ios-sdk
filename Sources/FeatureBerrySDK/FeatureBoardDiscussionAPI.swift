@@ -33,6 +33,21 @@ struct FeatureBoardComment: Decodable, Identifiable, Sendable {
     var isAdmin: Bool { authorRole.lowercased() == "admin" }
 }
 
+struct FeatureBoardUnreadComments: Decodable {
+    let unreadAdminCommentCount: Int
+
+    private enum CodingKeys: String, CodingKey { case unreadAdminCommentCount }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        unreadAdminCommentCount = try container.decode(Int.self, forKey: .unreadAdminCommentCount)
+        guard unreadAdminCommentCount >= 0 else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .unreadAdminCommentCount, in: container, debugDescription: "Invalid unread count")
+        }
+    }
+}
+
 final class FeatureBoardNoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let shared = FeatureBoardNoRedirectDelegate()
     func urlSession(
@@ -84,6 +99,13 @@ struct FeatureBoardDiscussionClient: Sendable {
         return try JSONDecoder().decode(CommentResponse.self, from: data).comments
     }
 
+    func fetchUnreadAdminComments(identity: FeatureBerryUserIdentity) async throws -> Int {
+        let data = try await send(
+            path: "/api/sdk/v1/comments/unread", method: "GET",
+            query: [URLQueryItem(name: "appShortName", value: configuration.appShortName)], identity: identity)
+        return try JSONDecoder().decode(FeatureBoardUnreadComments.self, from: data).unreadAdminCommentCount
+    }
+
     func submitComment(featureID: Int, body: String, identity: FeatureBerryUserIdentity) async throws {
         _ = try await send(
             path: "/api/sdk/v1/features/\(featureID)/comments", method: "POST",
@@ -97,6 +119,14 @@ struct FeatureBoardDiscussionClient: Sendable {
             body: JSONEncoder().encode(ReadRequest(
                 appShortName: configuration.appShortName, lastAdminCommentId: lastAdminCommentID)),
             identity: identity)
+    }
+
+    func markAdminCommentsRead(
+        featureID: Int, comments: [FeatureBoardComment], identity: FeatureBerryUserIdentity
+    ) async throws -> Bool {
+        guard let lastAdminComment = comments.last(where: \.isAdmin) else { return false }
+        try await markRead(featureID: featureID, lastAdminCommentID: lastAdminComment.id, identity: identity)
+        return true
     }
 
     private func send(

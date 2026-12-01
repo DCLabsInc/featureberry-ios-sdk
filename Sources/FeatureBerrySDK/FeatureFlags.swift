@@ -223,6 +223,9 @@ public enum FeatureBerry {
         pendingHorizonRequests.removeAll()
         features = nil
         client = FeatureBerryFeatureClient(apiKey: apiKey, appShortName: appShortName, baseURL: baseURL)
+        #if canImport(SwiftUI) && canImport(UIKit) && canImport(ReplayKit)
+        _ = FeatureBoardSDK.shared
+        #endif
         NotificationCenter.default.post(name: configurationChangedNotification, object: nil)
         Task { try? await refreshFeatures() }
     }
