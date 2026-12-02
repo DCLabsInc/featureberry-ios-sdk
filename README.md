@@ -66,7 +66,7 @@ For a complete native SwiftUI settings section, configure `FeatureBerry` at
 startup as shown below, then add this single line inside a `Form` or `List`:
 
 ```swift
-FeatureBoardSettingsSection(title: "Feedback")
+FeatureBoardSettingsSection(title: "Feedback", releaseCodeword: "YOUR_RELEASE_CODEWORD")
 ```
 
 The title defaults to `"XXX"`. The section opens the Open and Testing board
@@ -76,29 +76,44 @@ shown, after the board closes, and when the board loads its roadmap; call
 Count-loading errors are shown in the section and available through
 `FeatureBoardSDK.shared.errorMessage`. The testing row follows the persisted
 `FeatureBerry.userIsTesting` setting. `FeatureBoardSDK.shared.isTestMode` reads
-and updates the same setting.
+and updates the same setting. **New in v[version]** opens the same What's New
+release and reviews flow as `CheckWhatsNew`. Pass the current release codeword as
+shown, or omit it if `CheckWhatsNew(releaseCodeword:)` is called after configuration
+on each app launch. An explicit codeword takes precedence. If neither is available,
+the row shows an error instead of loading an unrelated release. The version comes
+from `CFBundleShortVersionString`; if missing, the row says **What's New**.
 
-Customize the row icon and text colors per appearance:
+Customize the row icon, text, count and list-chevron colors per appearance:
 
 ```swift
 Form {
     FeatureBoardSettingsSection(title: "Feedback")
         .featureBoardSettingsColors(
             iconLight: .pink, iconDark: .white, textLight: .black, textDark: .white,
-            countLight: .gray, countDark: .gray)
+            countLight: .gray, countDark: .gray,
+            chevronLight: .gray, chevronDark: .white)
 }
 ```
 
-Omitted colors keep the system defaults. The section shows rows for bugs, feature
-requests, testing and **Updates**, with "Powered by 🍓FeatureBerry" underneath.
+Omitted colors keep the system defaults; chevrons default to the system's light
+tertiary label color. The section shows rows for bugs, feature requests, testing
+and **New in v[version]**, with "Powered by 🍓FeatureBerry" underneath.
+Set `FeatureBerry.DevMode = true` before showing the section to add a fifth
+**Dev Settings** row. It pushes to a page containing **Always show What's New**;
+when enabled, `CheckWhatsNew(releaseCodeword:)` presents on every launch. Both
+developer settings persist on the device.
 
 Report a bug opens the device's bug list. An unread admin-comment count
-appears in red; open a bug to see its details and comments, or tap **New Bug**
-to submit a report. The backend filters bug reports by vendor ID; this is not
-secure authentication, as explained below. Other feature and testing details
-show comments and let users add comments. The bug list refreshes when opened, when returning
-from a bug, when the app becomes active, and on pull-to-refresh; comments have a
-refresh button. No Apple sign-in or email is required.
+appears in red on the Report a bug, Feature requests, and Test new features
+rows. Open an item to see its details and comments, or tap **New Bug**
+to submit a report with an optional screen recording. The backend filters bug
+reports by vendor ID; this is not
+secure authentication, as explained below. Open feature-request details also
+show comments and let users add comments. Feature, bug, and testing details
+render image and video attachments supplied by the API. The bug list refreshes
+when opened, when returning from a bug, when the app becomes active, and on
+pull-to-refresh; comments have a refresh button. No Apple sign-in or email is
+required.
 
 **Backend required:** these discussion features use the proposed API contract
 below; they will report errors until the backend implements it.
@@ -222,12 +237,13 @@ takes `vendorId` and `testerName` instead of `email`; update existing call sites
 
 | Method and path | Request and required response |
 | --- | --- |
-| `GET /api/sdk/roadmap/features?appShortName=...&apiKey=...` | The interactive board sends `X-FeatureBerry-Vendor-Id` and `X-FeatureBerry-Tester-Name` so `hasVoted` can be device-specific. Count-only requests omit these headers. |
+| `GET /api/sdk/roadmap/features?appShortName=...&apiKey=...` | The interactive board and settings counts send `X-FeatureBerry-Vendor-Id` and `X-FeatureBerry-Tester-Name`. Each feature may include `unreadAdminCommentCount` and `attachments`. Count-only callers that do not send an identity must return zero for identity-specific unread counts. |
 | `POST /api/sdk/v1/feature-votes` | `{ "appShortName": "...", "codeword": "..." }`; send `X-FeatureBerry-Vendor-Id` and optional `X-FeatureBerry-Tester-Name`; return 2xx. |
 | `POST /api/sdk/v1/submissions/features` | `{ "appShortName": "...", "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers; return 2xx. |
-| `POST /api/sdk/v1/submissions/bugs` | `{ "appShortName": "...", "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers; return 2xx. |
+| `POST /api/sdk/v1/submissions/bugs` | `{ "appShortName": "...", "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers. Return `{ "id": 42 }` (or `{ "bugId": 42 }` / `{ "featureId": 42 }`) when the SDK should attach a video. |
+| `POST /api/sdk/v1/bugs/{id}/video` | Multipart form data with a `video` field containing the MP4 recording. Send `X-Api-Key`, the vendor identity headers, and return 2xx. |
 | `POST /api/sdk/v1/tests/results` | `{ "appShortName": "...", "codeword": "...", "vendorId": "...", "testerName": "...", "outcome": "pass", "feedback": "..." }`; outcome is optional and must be `pass` or `fail`; feedback is required for fail. Return `{ "testRecordId": 123 }`. |
-| `GET /api/sdk/v1/bugs?appShortName=...` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1 }] }`, including any available roadmap detail fields. Filter by app and vendor ID. |
+| `GET /api/sdk/v1/bugs?appShortName=...` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1, "attachments": [] }] }`, including any available roadmap detail fields. Filter by app and vendor ID. |
 | `GET /api/sdk/v1/features/{id}/comments?appShortName=...` | With identity headers, return `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }` in chronological order. |
 | `POST /api/sdk/v1/features/{id}/comments` | With identity headers, accept `{ "appShortName": "...", "body": "..." }`; return 2xx. |
 | `POST /api/sdk/v1/features/{id}/comments/read` | With identity headers, accept `{ "appShortName": "...", "lastAdminCommentId": 8 }`; persist a read marker for the app and vendor ID without marking later comments read. |
@@ -238,6 +254,31 @@ metadata, not a unique identifier; it can change or collide. Determine admin
 roles through the server's own admin authentication, not client-supplied names.
 Keep bug reports out of the public roadmap and filter bug threads by app and
 vendor ID. Store unread markers on the server keyed by that same device ID.
+
+Attachments use this optional shape:
+
+```json
+{
+  "attachments": [
+    {
+      "url": "https://cdn.example.com/123/photo.jpg",
+      "mimeType": "image/jpeg",
+      "thumbnailURL": "https://cdn.example.com/123/photo-thumbnail.jpg"
+    },
+    {
+      "url": "https://cdn.example.com/123/reproduction.mp4",
+      "mimeType": "video/mp4"
+    }
+  ]
+}
+```
+
+`media` is also accepted as the array field name. URLs may be relative to the
+configured FeatureBerry base URL. The SDK determines media type from `mimeType`,
+`type`, or `kind`, falling back to the URL extension. The existing API responses
+need only add these optional fields; inline detail media does not need another
+endpoint. Bug recording does require the returned bug ID and video-upload endpoint
+above.
 
 **Security and lifecycle:** a vendor ID and the public SDK key are not
 credentials. Anyone who obtains or supplies another vendor ID can impersonate

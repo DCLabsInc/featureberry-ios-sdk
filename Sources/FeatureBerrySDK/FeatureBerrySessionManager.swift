@@ -349,6 +349,43 @@ public final class FeatureBerrySessionManager: ObservableObject {
         if tooLarge { presentOversizeAlert(in: scene, savedToPhotos: saved, bytes: size) }
     }
 
+    func submitBugRecording(title: String, description: String?) async throws {
+        guard isActive, awaitingFeedback, !boardSubmitting,
+              var context = boardContext, context.isBugReport,
+              let client = boardClient else {
+            throw BoardRecordingError.sessionInProgress
+        }
+        boardSubmitting = true
+        defer { boardSubmitting = false }
+        let identity = try FeatureBerryIdentity.current(appShortName: context.appShortName)
+        let configuration = FeatureBoardConfiguration(
+            appShortName: context.appShortName, apiKey: client.configuration.apiKey, baseURL: context.baseURL)
+        let bugID: Int
+        if let existingID = context.bugRecordId {
+            bugID = existingID
+        } else {
+            guard let createdID = try await FeatureBoardDiscussionClient(configuration: configuration)
+                .submitBug(title: title, description: description, identity: identity) else {
+                throw FeatureBoardDiscussionError.missingBugID
+            }
+            bugID = createdID
+            context.bugRecordId = bugID
+            boardContext = context
+            CrashReporter.updateBoardContext(context)
+        }
+        let size = pendingVideoURL.map(RecordingLimits.fileSize(at:)) ?? 0
+        let tooLarge = RecordingLimits.exceedsUploadLimit(fileSize: size)
+        if let video = pendingVideoURL, !tooLarge {
+            try await FeatureBoardDiscussionClient(configuration: configuration)
+                .uploadBugVideo(bugID: bugID, videoURL: video, identity: identity)
+        }
+        var saved = crashRecovery?.savedToPhotos ?? false
+        if !saved, let video = pendingVideoURL { saved = await saveToCameraRoll(video) }
+        let scene = Self.activeScene()
+        await finishSession()
+        if tooLarge { presentOversizeAlert(in: scene, savedToPhotos: saved, bytes: size) }
+    }
+
     @MainActor
     public func startSession(presentingFrom viewController: UIViewController) {
         #if DEBUG

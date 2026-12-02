@@ -7,6 +7,8 @@ import FoundationNetworking
 struct SessionUploader: Sendable {
     let apiKey: String
     let endpoint: URL
+    var vendorId: String?
+    var testerName: String?
     var session: URLSession = .shared
 
     func makeUploadRequest(videoURL: URL) throws -> (request: URLRequest, body: Data) {
@@ -23,6 +25,10 @@ struct SessionUploader: Sendable {
         request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let vendorId { request.setValue(vendorId, forHTTPHeaderField: "X-FeatureBerry-Vendor-Id") }
+        if let testerName, !testerName.isEmpty {
+            request.setValue(testerName, forHTTPHeaderField: "X-FeatureBerry-Tester-Name")
+        }
         return (request, form.finalized())
     }
 

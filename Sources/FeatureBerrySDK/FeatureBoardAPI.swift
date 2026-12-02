@@ -116,6 +116,11 @@ struct BoardRecordingContext: Codable, Sendable {
     var featureTitle: String? = nil
     var testerName: String? = nil
     var vendorId: String? = nil
+    var bugTitle: String? = nil
+    var bugDescription: String? = nil
+    var bugRecordId: Int? = nil
+
+    var isBugReport: Bool { bugTitle != nil }
 
     func result(identity: FeatureBerryUserIdentity) -> FeatureBerryTestResult {
         let id = vendorId ?? identity.vendorId
@@ -202,6 +207,42 @@ enum BoardFeedbackAccess {
     }
 }
 
+public struct FeatureBerryMedia: Decodable, Sendable, Equatable {
+    public let url: String
+    public let mimeType: String?
+    public let thumbnailURL: String?
+
+    public var isVideo: Bool {
+        if let mimeType, mimeType.lowercased().hasPrefix("video/") { return true }
+        return ["mp4", "mov", "m4v"].contains(URL(string: url)?.pathExtension.lowercased() ?? "")
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case url
+        case src
+        case fileURL
+        case fileUrl
+        case mimeType
+        case type
+        case kind
+        case thumbnailURL
+        case thumbnailUrl
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        url = try container.decodeIfPresent(String.self, forKey: .url)
+            ?? container.decodeIfPresent(String.self, forKey: .src)
+            ?? container.decodeIfPresent(String.self, forKey: .fileURL)
+            ?? container.decode(String.self, forKey: .fileUrl)
+        mimeType = try container.decodeIfPresent(String.self, forKey: .mimeType)
+            ?? container.decodeIfPresent(String.self, forKey: .type)
+            ?? container.decodeIfPresent(String.self, forKey: .kind)
+        thumbnailURL = try container.decodeIfPresent(String.self, forKey: .thumbnailURL)
+            ?? container.decodeIfPresent(String.self, forKey: .thumbnailUrl)
+    }
+}
+
 public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
     public let id: Int
     public let title: String
@@ -214,6 +255,8 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
     public let codeword: String?
     public let hasVoted: Bool
     public let isBug: Bool
+    public let unreadAdminCommentCount: Int
+    public let attachments: [FeatureBerryMedia]
     /// When the feature shipped, falling back to its update or creation time. Used to order Shipped newest first.
     let sortDate: Date?
     private let featureDetailURL: String?
@@ -230,6 +273,8 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         codeword = context.codeword
         hasVoted = false
         isBug = false
+        unreadAdminCommentCount = 0
+        attachments = []
         sortDate = nil
         featureDetailURL = nil
     }
@@ -256,6 +301,9 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         case Codeword
         case hasVoted
         case isBug
+        case unreadAdminCommentCount
+        case attachments
+        case media
         case shippedAt
         case updatedAt
         case createdAt
@@ -281,6 +329,14 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         hasVoted = try container.decodeIfPresent(Bool.self, forKey: .hasVoted)
             ?? false
         isBug = try container.decodeIfPresent(Bool.self, forKey: .isBug) ?? false
+        unreadAdminCommentCount = try container.decodeIfPresent(Int.self, forKey: .unreadAdminCommentCount) ?? 0
+        guard unreadAdminCommentCount >= 0 else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .unreadAdminCommentCount, in: container, debugDescription: "Unread count cannot be negative")
+        }
+        attachments = try container.decodeIfPresent([FeatureBerryMedia].self, forKey: .attachments)
+            ?? container.decodeIfPresent([FeatureBerryMedia].self, forKey: .media)
+            ?? []
         sortDate = [CodingKeys.shippedAt, .updatedAt, .createdAt].lazy
             .compactMap { (try? container.decodeIfPresent(String.self, forKey: $0)).flatMap(Self.parseDate) }
             .first

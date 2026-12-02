@@ -12,6 +12,17 @@ public extension FeatureBerry {
     /// Configure feature flags first and call again when the app is ready if presentation fails.
     static func CheckWhatsNew(releaseCodeword: String) {
         guard !isPresentingWhatsNew else { return }
+        guard let configured = client else {
+            whatsNewLogger.error("Cannot check What's New: FeatureBerry is not configured.")
+            return
+        }
+        let codeword = releaseCodeword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !codeword.isEmpty else {
+            whatsNewLogger.error("Cannot check What's New: the release codeword is empty.")
+            return
+        }
+        FeatureBoardSDK.shared.registerReleaseCodeword(codeword, configuration: FeatureBoardConfiguration(
+            appShortName: configured.appShortName, apiKey: configured.apiKey, baseURL: configured.baseURL))
         let infoDictionary = Bundle.main.infoDictionary
         let alwaysShow = shouldAlwaysShowWhatsNew(from: infoDictionary)
         guard let version = whatsNewVersion(from: infoDictionary) ?? (alwaysShow ? "always" : nil) else {
@@ -23,22 +34,13 @@ public extension FeatureBerry {
             lastVersion: UserDefaults.standard.string(forKey: whatsNewPresentationKey),
             alwaysShow: alwaysShow
         ) else { return }
-        guard let configured = client else {
-            whatsNewLogger.error("Cannot check What's New: FeatureBerry is not configured.")
-            return
-        }
-        guard !releaseCodeword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            whatsNewLogger.error("Cannot check What's New: the release codeword is empty.")
-            return
-        }
-
         isPresentingWhatsNew = true
         let api = WhatsNewClient(
             apiKey: configured.apiKey, appShortName: configured.appShortName, baseURL: configured.baseURL)
         Task { @MainActor in
             defer { isPresentingWhatsNew = false }
             do {
-                let release = try await api.fetchRelease(codeword: releaseCodeword)
+                let release = try await api.fetchRelease(codeword: codeword)
                 guard !release.visibleFeatures.isEmpty else {
                     UserDefaults.standard.set(version, forKey: whatsNewPresentationKey)
                     return
@@ -49,7 +51,6 @@ public extension FeatureBerry {
                 }
                 let controller = UIHostingController(rootView: WhatsNewView(
                     release: release, client: api,
-                    scene: presenter.view.window?.windowScene,
                     onPresented: { UserDefaults.standard.set(version, forKey: whatsNewPresentationKey) }))
                 controller.modalPresentationStyle = .pageSheet
                 if let sheet = controller.sheetPresentationController {
@@ -92,10 +93,75 @@ public extension FeatureBerry {
 }
 
 @MainActor
+struct WhatsNewSettingsView: View {
+    let configuration: FeatureBoardConfiguration
+    let releaseCodeword: String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var release: WhatsNewRelease?
+    @State private var error: String?
+    @State private var isLoading = true
+
+    private var client: WhatsNewClient {
+        WhatsNewClient(apiKey: configuration.apiKey, appShortName: configuration.appShortName,
+                       baseURL: configuration.baseURL)
+    }
+
+    var body: some View {
+        Group {
+            if let release {
+                WhatsNewView(release: release, client: client, onPresented: {})
+            } else {
+                NavigationStack {
+                    Group {
+                        if isLoading {
+                            ProgressView("Loading What's New")
+                        } else {
+                            ContentUnavailableView {
+                                Label("Unable to load What's New", systemImage: "exclamationmark.triangle")
+                            } description: {
+                                Text(error ?? "Please try again.")
+                            } actions: {
+                                Button("Retry") { Task { await loadRelease() } }
+                            }
+                        }
+                    }
+                    .navigationTitle("What's New")
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Close") { dismiss() }
+                        }
+                    }
+                }
+            }
+        }
+        .task { await loadRelease() }
+    }
+
+    private func loadRelease() async {
+        guard let codeword = releaseCodeword?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !codeword.isEmpty else {
+            error = "No release codeword is configured for What's New."
+            isLoading = false
+            return
+        }
+        isLoading = true
+        error = nil
+        defer { isLoading = false }
+        do {
+            let result = try await client.fetchRelease(codeword: codeword)
+            guard !Task.isCancelled else { return }
+            release = result
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+@MainActor
 private struct WhatsNewView: View {
     let release: WhatsNewRelease
     let client: WhatsNewClient
-    let scene: UIWindowScene?
     let onPresented: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var showReviews = false
@@ -143,7 +209,7 @@ private struct WhatsNewView: View {
                 }
             }
             .navigationDestination(isPresented: $showReviews) {
-                ShowcasedReviewsView(client: client, scene: scene, onClose: { dismiss() })
+                ShowcasedReviewsView(client: client, onClose: { dismiss() })
             }
         }
         .onAppear {
@@ -175,9 +241,9 @@ private struct WhatsNewView: View {
 @MainActor
 private struct ShowcasedReviewsView: View {
     let client: WhatsNewClient
-    let scene: UIWindowScene?
     let onClose: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.requestReview) private var requestReview
     @State private var reviews: [ShowcasedReview] = []
     @State private var error: String?
     @State private var isLoading = true
@@ -214,11 +280,7 @@ private struct ShowcasedReviewsView: View {
                 }
             }
             Button("Submit review") {
-                guard let scene else {
-                    whatsNewLogger.error("Cannot request an App Store review: no window scene.")
-                    return
-                }
-                SKStoreReviewController.requestReview(in: scene)
+                requestReview()
             }
             .buttonStyle(.borderedProminent)
         }

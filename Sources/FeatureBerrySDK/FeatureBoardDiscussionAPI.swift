@@ -62,6 +62,13 @@ struct FeatureBoardDiscussionClient: Sendable {
 
     private struct BugResponse: Decodable { let bugs: [FeatureBoardBug] }
     private struct CommentResponse: Decodable { let comments: [FeatureBoardComment] }
+    private struct BugSubmissionResponse: Decodable {
+        let id: Int?
+        let bugId: Int?
+        let featureId: Int?
+
+        var resolvedID: Int? { id ?? bugId ?? featureId }
+    }
     private struct CreateSdkSubmissionRequest: Encodable {
         let appShortName: String
         let title: String
@@ -77,14 +84,35 @@ struct FeatureBoardDiscussionClient: Sendable {
         return try JSONDecoder().decode(BugResponse.self, from: data).bugs
     }
 
-    func submitBug(title: String, description: String?, identity: FeatureBerryUserIdentity) async throws {
-        _ = try await send(
+    @discardableResult
+    func submitBug(
+        title: String, description: String?, identity: FeatureBerryUserIdentity
+    ) async throws -> Int? {
+        let data = try await send(
             path: "/api/sdk/v1/submissions/bugs", method: "POST",
             body: JSONEncoder().encode(CreateSdkSubmissionRequest(
                 appShortName: configuration.appShortName,
                 title: title,
                 description: description)),
             identity: identity)
+        return (try? JSONDecoder().decode(BugSubmissionResponse.self, from: data))?.resolvedID
+    }
+
+    func uploadBugVideo(
+        bugID: Int, videoURL: URL, identity: FeatureBerryUserIdentity
+    ) async throws {
+        guard configuration.baseURL.scheme?.lowercased() == "https",
+              configuration.baseURL.host?.isEmpty == false,
+              configuration.baseURL.user == nil, configuration.baseURL.password == nil,
+              var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false)
+        else { throw FeatureBerryError.invalidURL }
+        components.path = "/api/sdk/v1/bugs/\(bugID)/video"
+        components.query = nil
+        guard let endpoint = components.url else { throw FeatureBerryError.invalidURL }
+        try await SessionUploader(
+            apiKey: configuration.apiKey, endpoint: endpoint,
+            vendorId: identity.vendorId, testerName: identity.testerName, session: session
+        ).upload(videoURL: videoURL)
     }
 
     func fetchComments(featureID: Int, identity: FeatureBerryUserIdentity) async throws -> [FeatureBoardComment] {
@@ -147,10 +175,12 @@ struct FeatureBoardDiscussionClient: Sendable {
 
 enum FeatureBoardDiscussionError: LocalizedError {
     case invalidResponse
+    case missingBugID
 
     var errorDescription: String? {
         switch self {
         case .invalidResponse: "The server returned an invalid response."
+        case .missingBugID: "The server created the bug but did not return its ID."
         }
     }
 }

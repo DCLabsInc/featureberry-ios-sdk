@@ -1,5 +1,6 @@
 #if canImport(SwiftUI) && canImport(UIKit) && canImport(ReplayKit)
 import Combine
+import AVKit
 import Observation
 import SwiftUI
 import UIKit
@@ -18,6 +19,9 @@ public final class FeatureBoardSDK {
     public private(set) var featureRequestCount = 0
     public private(set) var testFeatureCount = 0
     public private(set) var updatesCount = 0
+    public private(set) var bugUnreadCount = 0
+    public private(set) var featureRequestUnreadCount = 0
+    public private(set) var testFeatureUnreadCount = 0
     public private(set) var errorMessage: String?
 
     enum Destination: String, Identifiable {
@@ -36,6 +40,8 @@ public final class FeatureBoardSDK {
     @ObservationIgnored private var testingObserver: AnyCancellable?
     @ObservationIgnored private var requestGeneration = 0
     @ObservationIgnored private var countsConfiguration: FeatureBoardConfiguration?
+    @ObservationIgnored private var releaseConfiguration: FeatureBoardConfiguration?
+    @ObservationIgnored private var releaseCodeword: String?
 
     private init() {
         testingObserver = NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)
@@ -50,6 +56,15 @@ public final class FeatureBoardSDK {
     public func openFeatureRequests() { open(.featureRequests) }
     public func openTestFeatures() { open(.testFeatures) }
     public func openUpdates() { open(.updates) }
+    func registerReleaseCodeword(_ codeword: String, configuration: FeatureBoardConfiguration) {
+        releaseCodeword = codeword
+        releaseConfiguration = configuration
+    }
+
+    func registeredReleaseCodeword(for configuration: FeatureBoardConfiguration) -> String? {
+        releaseConfiguration == configuration ? releaseCodeword : nil
+    }
+
     func dismissDestination() {
         destination = nil
     }
@@ -76,6 +91,9 @@ public final class FeatureBoardSDK {
             featureRequestCount = 0
             testFeatureCount = 0
             updatesCount = 0
+            bugUnreadCount = 0
+            featureRequestUnreadCount = 0
+            testFeatureUnreadCount = 0
             countsConfiguration = nil
             errorMessage = FeatureBerryError.featureFlagsNotConfigured.localizedDescription
             return
@@ -84,12 +102,32 @@ public final class FeatureBoardSDK {
             featureRequestCount = 0
             testFeatureCount = 0
             updatesCount = 0
+            bugUnreadCount = 0
+            featureRequestUnreadCount = 0
+            testFeatureUnreadCount = 0
             countsConfiguration = configuration
         }
         do {
-            let response = try await FeatureBoardClient(configuration: configuration).fetchFeatures()
+            let identity = try? FeatureBerryIdentity.current(appShortName: configuration.appShortName)
+            async let featureResponse = FeatureBoardClient(configuration: configuration)
+                .fetchFeatures(identity: identity)
+            async let bugResponse = identity == nil ? nil
+                : try? FeatureBoardDiscussionClient(configuration: configuration).fetchBugs(identity: identity!)
+            let response = try await featureResponse
+            let bugs = await bugResponse
             guard !Task.isCancelled, generation == requestGeneration, Self.configuration == configuration else { return }
             updateCounts(response, configuration: configuration)
+            if let bugs {
+                var unreadByID: [Int: Int] = [:]
+                for feature in response.features where feature.isBug {
+                    unreadByID[feature.id] = max(
+                        unreadByID[feature.id] ?? 0, feature.unreadAdminCommentCount)
+                }
+                for bug in bugs {
+                    unreadByID[bug.id] = max(unreadByID[bug.id] ?? 0, bug.unreadAdminCommentCount)
+                }
+                bugUnreadCount = unreadByID.values.reduce(0, +)
+            }
             errorMessage = nil
         } catch {
             guard !Task.isCancelled, generation == requestGeneration, Self.configuration == configuration else { return }
@@ -104,6 +142,12 @@ public final class FeatureBoardSDK {
         featureRequestCount = FeatureBoardKind.featureRequests.features(in: response.features).count
         testFeatureCount = FeatureBoardKind.testing.features(in: response.features).count
         updatesCount = FeatureBoardKind.updates.features(in: response.features).count
+        featureRequestUnreadCount = FeatureBoardKind.featureRequests.features(in: response.features)
+            .reduce(0) { $0 + $1.unreadAdminCommentCount }
+        testFeatureUnreadCount = FeatureBoardKind.testing.features(in: response.features)
+            .reduce(0) { $0 + $1.unreadAdminCommentCount }
+        bugUnreadCount = response.features.filter(\.isBug)
+            .reduce(0) { $0 + $1.unreadAdminCommentCount }
     }
 
     fileprivate func clearError() { errorMessage = nil }
@@ -117,10 +161,13 @@ public struct FeatureBoardSettingsColors: Sendable, Equatable {
     public var textDark: Color?
     public var countLight: Color?
     public var countDark: Color?
+    public var chevronLight: Color?
+    public var chevronDark: Color?
 
     public init(
         iconLight: Color? = nil, iconDark: Color? = nil, textLight: Color? = nil, textDark: Color? = nil,
-        countLight: Color? = nil, countDark: Color? = nil
+        countLight: Color? = nil, countDark: Color? = nil,
+        chevronLight: Color? = nil, chevronDark: Color? = nil
     ) {
         self.iconLight = iconLight
         self.iconDark = iconDark
@@ -128,11 +175,16 @@ public struct FeatureBoardSettingsColors: Sendable, Equatable {
         self.textDark = textDark
         self.countLight = countLight
         self.countDark = countDark
+        self.chevronLight = chevronLight
+        self.chevronDark = chevronDark
     }
 
     func icon(for scheme: ColorScheme) -> Color? { scheme == .dark ? iconDark : iconLight }
     func text(for scheme: ColorScheme) -> Color? { scheme == .dark ? textDark : textLight }
     func count(for scheme: ColorScheme) -> Color? { scheme == .dark ? countDark : countLight }
+    func chevron(for scheme: ColorScheme) -> Color {
+        (scheme == .dark ? chevronDark : chevronLight) ?? Color(uiColor: .tertiaryLabel)
+    }
 }
 
 private struct FeatureBoardSettingsColorsKey: EnvironmentKey {
@@ -147,18 +199,20 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Sets the icon, text and count-number colors of the Feature Board settings rows for light and dark mode.
+    /// Sets the icon, text, count-number and chevron colors for light and dark mode.
     public func featureBoardSettingsColors(_ colors: FeatureBoardSettingsColors) -> some View {
         environment(\.featureBoardSettingsColors, colors)
     }
 
     public func featureBoardSettingsColors(
         iconLight: Color? = nil, iconDark: Color? = nil, textLight: Color? = nil, textDark: Color? = nil,
-        countLight: Color? = nil, countDark: Color? = nil
+        countLight: Color? = nil, countDark: Color? = nil,
+        chevronLight: Color? = nil, chevronDark: Color? = nil
     ) -> some View {
         featureBoardSettingsColors(FeatureBoardSettingsColors(
             iconLight: iconLight, iconDark: iconDark, textLight: textLight, textDark: textDark,
-            countLight: countLight, countDark: countDark))
+            countLight: countLight, countDark: countDark,
+            chevronLight: chevronLight, chevronDark: chevronDark))
     }
 }
 
@@ -166,31 +220,55 @@ extension View {
 @MainActor
 public struct FeatureBoardSettingsSection: View {
     private let title: String
+    private let releaseCodeword: String?
     @State private var sdk = FeatureBoardSDK.shared
     @State private var sheetDestination: FeatureBoardSDK.Destination?
+    @State private var devMode = FeatureBerry.DevMode
 
     public init(title: String = "XXX") {
         self.title = title
+        self.releaseCodeword = nil
+    }
+
+    public init(title: String = "XXX", releaseCodeword: String) {
+        self.title = title
+        self.releaseCodeword = releaseCodeword
     }
 
     public var body: some View {
         @Bindable var sdk = sdk
         Section {
-            FeatureBoardSettingsRow(title: "Report a bug", systemImage: "ladybug", count: nil) {
+            FeatureBoardSettingsRow(
+                title: "Report a bug", systemImage: "ladybug", count: nil,
+                unreadCount: sdk.bugUnreadCount
+            ) {
                 open(.reportBug)
             }
-            FeatureBoardSettingsRow(title: "Feature requests", systemImage: "lightbulb", count: sdk.featureRequestCount) {
+            FeatureBoardSettingsRow(
+                title: "Feature requests", systemImage: "lightbulb", count: sdk.featureRequestCount,
+                unreadCount: sdk.featureRequestUnreadCount
+            ) {
                 open(.featureRequests)
             }
             FeatureBoardSettingsRow(
                 title: sdk.isTestMode ? "Testing new features" : "Test new features",
                 systemImage: sdk.isTestMode ? "flask.fill" : "flask",
-                count: sdk.testFeatureCount
+                count: sdk.testFeatureCount,
+                unreadCount: sdk.testFeatureUnreadCount
             ) {
                 open(.testFeatures)
             }
-            FeatureBoardSettingsRow(title: "Updates", systemImage: "sparkles", count: sdk.updatesCount) {
+            FeatureBoardSettingsRow(
+                title: "Updates", systemImage: "sparkles", count: sdk.updatesCount, unreadCount: 0
+            ) {
                 open(.updates)
+            }
+            if devMode {
+                NavigationLink {
+                    FeatureBoardDevSettingsView()
+                } label: {
+                    Label("Dev Settings", systemImage: "hammer")
+                }
             }
         } header: {
             Text(title)
@@ -214,6 +292,9 @@ public struct FeatureBoardSettingsSection: View {
                 sheetDestination = destination
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.devModeChangedNotification)) { _ in
+            devMode = FeatureBerry.DevMode
+        }
         .sheet(item: Binding(
             get: { sheetDestination },
             set: { destination in
@@ -230,6 +311,12 @@ public struct FeatureBoardSettingsSection: View {
                     Group {
                         if destination == .reportBug {
                             FeatureBoardBugReportsView(configuration: configuration)
+                        } else if destination == .updates {
+                            FeatureBoardView(
+                                appShortName: configuration.appShortName,
+                                apiKey: configuration.apiKey,
+                                baseURL: configuration.baseURL,
+                                kind: destination.kind)
                         } else {
                             FeatureBoardView(
                                 appShortName: configuration.appShortName,
@@ -238,15 +325,15 @@ public struct FeatureBoardSettingsSection: View {
                                 kind: destination.kind)
                         }
                     }
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-                } else {
-                    Text(FeatureBerryError.featureFlagsNotConfigured.localizedDescription)
                 }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            } else {
+                Text(FeatureBerryError.featureFlagsNotConfigured.localizedDescription)
             }
         }
         .alert("Feature Board", isPresented: Binding(
-            get: { sdk.errorMessage != nil },
+            get: { sdk.errorMessage != nil && sdk.destination == nil },
             set: { if !$0 { sdk.clearError() } }
         )) {
             Button("OK") { sdk.clearError() }
@@ -278,6 +365,7 @@ private struct FeatureBoardSettingsRow: View {
     let title: String
     let systemImage: String
     let count: Int?
+    let unreadCount: Int
     let action: () -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.featureBoardSettingsColors) private var colors
@@ -291,6 +379,9 @@ private struct FeatureBoardSettingsRow: View {
                     Image(systemName: systemImage).foregroundStyle(colors.icon(for: colorScheme) ?? .accentColor)
                 }
                 Spacer()
+                if unreadCount > 0 {
+                    UnreadBadge(count: unreadCount)
+                }
                 if let count, count > 0 {
                     Text("\(count)")
                         .font(.subheadline)
@@ -298,9 +389,104 @@ private struct FeatureBoardSettingsRow: View {
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(colors.chevron(for: colorScheme))
             }
         }
+    }
+}
+
+@MainActor
+private struct FeatureBoardDevSettingsView: View {
+    @State private var alwaysShowWhatsNew = FeatureBerry.alwaysShowWhatsNew
+
+    var body: some View {
+        Form {
+            Section("Developer") {
+                Toggle("Always show What's New", isOn: $alwaysShowWhatsNew)
+                    .tint(.pink)
+            } footer: {
+                Text("Shows What's New on every app launch after the app calls CheckWhatsNew.")
+            }
+        }
+        .navigationTitle("Dev Settings")
+        .onChange(of: alwaysShowWhatsNew) { _, value in
+            FeatureBerry.alwaysShowWhatsNew = value
+        }
+    }
+}
+
+@MainActor
+private struct UnreadBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.caption.bold())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.red, in: Capsule())
+            .accessibilityLabel("\(count) unread admin comments")
+    }
+}
+
+@MainActor
+private struct FeatureBoardMediaSection: View {
+    let attachments: [FeatureBerryMedia]
+    let baseURL: URL
+
+    var body: some View {
+        if !attachments.isEmpty {
+            Section("Media") {
+                ForEach(Array(attachments.enumerated()), id: \.offset) { _, attachment in
+                    if let url = resolvedURL(for: attachment.url) {
+                        if attachment.isVideo {
+                            FeatureBoardVideoPlayer(url: url)
+                        } else {
+                            AsyncImage(url: url) { phase in
+                                switch phase {
+                                case let .success(image):
+                                    image.resizable().scaledToFit()
+                                case .failure:
+                                    Label("Unable to load image", systemImage: "photo")
+                                        .foregroundStyle(.secondary)
+                                case .empty:
+                                    ProgressView()
+                                @unknown default:
+                                    EmptyView()
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 100)
+                            .listRowInsets(EdgeInsets())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func resolvedURL(for value: String) -> URL? {
+        guard let url = URL(string: value, relativeTo: baseURL)?.absoluteURL,
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else { return nil }
+        return url
+    }
+}
+
+@MainActor
+private struct FeatureBoardVideoPlayer: View {
+    let url: URL
+    @State private var player: AVPlayer
+
+    init(url: URL) {
+        self.url = url
+        _player = State(initialValue: AVPlayer(url: url))
+    }
+
+    var body: some View {
+        VideoPlayer(player: player)
+            .frame(height: 220)
+            .onDisappear { player.pause() }
     }
 }
 
@@ -384,9 +570,13 @@ public enum FeatureBerryFeatureBoard {
               var presenter = window.rootViewController else { return false }
         while let presented = presenter.presentedViewController { presenter = presented }
         guard !presenter.isBeingDismissed, !presenter.isBeingPresented else { return false }
-        let controller = UIHostingController(rootView: FeatureBoardView(
-            appShortName: context.appShortName, apiKey: apiKey, baseURL: context.baseURL,
-            recordingContext: context))
+        let root = context.isBugReport
+            ? AnyView(FeatureBoardBugReportsView(configuration: FeatureBoardConfiguration(
+                appShortName: context.appShortName, apiKey: apiKey, baseURL: context.baseURL)))
+            : AnyView(FeatureBoardView(
+                appShortName: context.appShortName, apiKey: apiKey, baseURL: context.baseURL,
+                recordingContext: context))
+        let controller = UIHostingController(rootView: root)
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.large()]
@@ -534,7 +724,8 @@ private struct FeatureBoardView: View {
                 appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
             await loadFeatures()
             let context = recordingContext ?? FeatureBerrySessionManager.shared.boardContext
-            if let context, context.appShortName == appShortName, context.baseURL == baseURL,
+            if let context, !context.isBugReport,
+               context.appShortName == appShortName, context.baseURL == baseURL,
                FeatureBerrySessionManager.shared.boardAwaitingFeedback {
                 let feature = response?.features.first(where: { feature in
                     let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -565,19 +756,21 @@ private struct FeatureBoardView: View {
 
     private var testingFooter: some View {
         HStack {
-            testerIdentity(kind == .testing ? "Testing" : "Voting")
+            testerIdentity(kind == .testing ? (userIsTesting ? "Testing" : "Test") : "Voting")
             Spacer()
-            Toggle("Testing", isOn: Binding(
-                get: { userIsTesting },
-                set: { value in
-                    Task {
-                        await FeatureBerry.setUserIsTesting(value)
-                        userIsTesting = FeatureBerry.userIsTesting
-                        refreshTesterName()
+            if kind == .testing {
+                Toggle("Testing", isOn: Binding(
+                    get: { userIsTesting },
+                    set: { value in
+                        Task {
+                            await FeatureBerry.setUserIsTesting(value)
+                            userIsTesting = FeatureBerry.userIsTesting
+                            refreshTesterName()
+                        }
                     }
-                }
-            ))
-            .labelsHidden()
+                ))
+                .labelsHidden()
+            }
         }
         .foregroundStyle(.white)
         .tint(.pink)
@@ -776,12 +969,10 @@ struct FeatureBoardDetail: View {
                 if let description = feature.description, !description.isEmpty {
                     Text(description)
                 }
-                if let status = feature.status { LabeledContent("Status", value: status) }
-                if let horizon = feature.horizon { LabeledContent("Horizon", value: horizon) }
-                if let priority = feature.priority { LabeledContent("Priority", value: String(priority)) }
                 LabeledContent("Votes", value: String(feature.voteCount))
             }
-            if feature.id > 0 && (feature.isBug || feature.boardTab == .open) {
+            FeatureBoardMediaSection(attachments: feature.attachments, baseURL: baseURL)
+            if feature.id > 0 {
                 FeatureBoardCommentsSection(
                     featureID: feature.id, isBug: feature.isBug,
                     configuration: FeatureBoardConfiguration(
@@ -940,6 +1131,8 @@ private struct FeatureBoardRow: View {
     let hasReached: Bool
     let onVote: () -> Void
     let onOpen: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.featureBoardSettingsColors) private var colors
 
     var body: some View {
         HStack(spacing: 14) {
@@ -989,9 +1182,12 @@ private struct FeatureBoardRow: View {
                         .foregroundStyle(.green)
                         .accessibilityLabel("Feedback sent")
                 }
+                if feature.unreadAdminCommentCount > 0 {
+                    UnreadBadge(count: feature.unreadAdminCommentCount)
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colors.chevron(for: colorScheme))
             }
             if let description = feature.description, !description.isEmpty {
                 Text(description)
@@ -999,34 +1195,11 @@ private struct FeatureBoardRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            if let status = feature.horizon ?? feature.status {
-                Text(status)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(statusBackground(status), in: Capsule())
-                    .foregroundStyle(statusForeground(status))
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
 
-    private func statusBackground(_ status: String) -> Color {
-        let value = status.lowercased()
-        if value.contains("progress") { return Color.blue.opacity(0.16) }
-        if value.contains("testing") { return Color.yellow.opacity(0.22) }
-        if value.contains("shipped") || value.contains("closed") { return Color.green.opacity(0.16) }
-        return Color.gray.opacity(0.16)
-    }
-
-    private func statusForeground(_ status: String) -> Color {
-        let value = status.lowercased()
-        if value.contains("progress") { return .blue }
-        if value.contains("testing") { return .pink }
-        if value.contains("shipped") || value.contains("closed") { return .green }
-        return .secondary
-    }
 }
 
 #endif

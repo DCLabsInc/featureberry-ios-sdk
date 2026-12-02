@@ -206,11 +206,20 @@ public enum FeatureBerry {
     private static let whatsNewVersionDefaultsKey = "com.featureberry.sdk.whatsNewVersion"
     private static let whatsNewPresentationDefaultsKey = "com.featureberry.sdk.whatsNewPresentedVersion"
     private static let flagsDefaultsKey = "com.featureberry.sdk.flags"
+    private static let devModeDefaultsKey = "com.featureberry.sdk.devMode"
+    private static let alwaysShowWhatsNewDefaultsKey = "com.featureberry.sdk.alwaysShowWhatsNew"
     static let userIsTestingDefaultsKey = "com.featureberry.sdk.userIsTesting"
     static let configurationChangedNotification = Notification.Name("FeatureBerry.configurationChanged")
+    static let devModeChangedNotification = Notification.Name("FeatureBerry.devModeChanged")
 
-    static var client: FeatureBerryFeatureClient?
-    static var flagClient: FeatureBerryClient?
+    nonisolated(unsafe) static var client: FeatureBerryFeatureClient?
+    static var flagClient: FeatureBerryClient? {
+        didSet {
+            flagsLoadTask?.cancel()
+            flagsLoadTask = nil
+            flagsLoadGeneration += 1
+        }
+    }
     static var flagDefaults = UserDefaults.standard
     private static var horizons: [String: CachedHorizon] = [:]
     private static var pendingHorizonRequests = Set<String>()
@@ -229,6 +238,22 @@ public enum FeatureBerry {
     public static let userIsTestingChangedNotification = Notification.Name("FeatureBerry.userIsTestingChanged")
     /// Called on the main actor when the user's testing mode changes.
     public static var onUserIsTestingChanged: ((Bool) -> Void)?
+
+    /// Exposes the SDK's developer-only settings row inside `FeatureBoardSettingsSection`.
+    public static var DevMode: Bool {
+        get { UserDefaults.standard.bool(forKey: devModeDefaultsKey) }
+        set {
+            guard newValue != DevMode else { return }
+            UserDefaults.standard.set(newValue, forKey: devModeDefaultsKey)
+            NotificationCenter.default.post(name: devModeChangedNotification, object: nil)
+        }
+    }
+
+    /// Forces `CheckWhatsNew` to show on every launch when set from Dev Settings.
+    public static var alwaysShowWhatsNew: Bool {
+        get { UserDefaults.standard.bool(forKey: alwaysShowWhatsNewDefaultsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: alwaysShowWhatsNewDefaultsKey) }
+    }
 
     /// Whether the user has opted in to testing features, persisted on this device across app launches.
     public static var userIsTesting: Bool {
@@ -410,7 +435,7 @@ public enum FeatureBerry {
     }
 
     static func shouldAlwaysShowWhatsNew(from infoDictionary: [String: Any]?) -> Bool {
-        (infoDictionary?["ShowWhatsNewAlways"] as? NSNumber)?.intValue == 1
+        alwaysShowWhatsNew || (infoDictionary?["ShowWhatsNewAlways"] as? NSNumber)?.intValue == 1
     }
 
     static func shouldCheckWhatsNew(
