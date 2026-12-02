@@ -107,13 +107,8 @@ Form {
 Omitted colors keep the system defaults; chevrons default to the system's light
 tertiary label color. The section shows rows for bugs, feature requests, testing
 and **New in v[version]**, with "Powered by 🍓FeatureBerry" underneath.
-Set `FeatureBerry.DevMode = true` before showing the section to add a fifth
-**Dev Settings** row. It pushes to a page containing **Always show What's New**;
-when enabled, `CheckWhatsNew(releaseCodeword:)` presents on every launch. Both
-developer settings persist on the device.
-
 Report a bug opens the device's bug list. An unread admin-comment count
-appears in red on the Report a bug, Feature requests, and Test new features
+appears in red on the Report a bug, Feature requests, and Try experimental features
 rows. Open an item to see its details and comments, or tap **New Bug**
 to submit a report with an optional screen recording. The backend filters bug
 reports by vendor ID; this is not
@@ -134,7 +129,7 @@ selection handler):
 FeatureBerryFeatureBoard.present(from: self, appShortName: "YOUR_APP_SHORT_NAME", apiKey: apiKey)
 ```
 
-Both entry points accept `initialTab: .testing` to show the Test new features list
+Both entry points accept `initialTab: .testing` to show the Experimental features list
 instead of the default Feature requests list, for example:
 
 ```swift
@@ -151,7 +146,7 @@ tester name and receive the public SDK key in the `X-Api-Key` header.
 
 Each settings row opens its own list, with no status tabs: **Report a bug** shows all
 public bugs plus the user's own private bugs, **Feature requests** shows non-bug
-features that are not testing or shipped, **Test new features** shows Testing features,
+features that are not testing or shipped, **Experimental features** shows Testing features,
 and **Updates** shows shipped features, newest first (by `shippedAt`, `updatedAt`, or
 `createdAt` when the roadmap provides one, otherwise highest id first). Bugs are loaded
 from the roadmap feed plus `GET /api/sdk/v1/bugs`; if `/v1/bugs` returns an error (such
@@ -172,7 +167,7 @@ submission completes, reopen the same board after relaunch to recover the pendin
 recording and, after a crash, its crash log. Pending board recordings must be
 resolved before starting another test session. Existing pending recordings can
 still be submitted even if they were created before reached tracking. The board
-footer shows "Voting as" (feature requests) or "Testing as" (testing) with the
+footer shows "Voting as" (feature requests), or "Try as" / "Trying as" (testing) with the
 tester name, and controls `FeatureBerry.userIsTesting`; the
 What's New testing toggle updates the same setting. No name is assigned or shown
 until the user first votes, submits a bug, feature, comment or feedback, or turns

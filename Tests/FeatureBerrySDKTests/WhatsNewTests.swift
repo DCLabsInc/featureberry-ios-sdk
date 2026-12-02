@@ -26,13 +26,14 @@ import Testing
         #expect(whatsNewSettingsTitle(from: nil) == "What's New")
     }
 
-    @Test @MainActor func developerAlwaysShowSettingOverridesVersionChecks() {
-        let previous = FeatureBerry.alwaysShowWhatsNew
-        defer { FeatureBerry.alwaysShowWhatsNew = previous }
-        FeatureBerry.alwaysShowWhatsNew = true
-        #expect(FeatureBerry.shouldAlwaysShowWhatsNew(from: [:]))
-        FeatureBerry.alwaysShowWhatsNew = false
+    @Test @MainActor func obsoleteAlwaysShowPreferenceDoesNotOverrideVersionChecks() {
+        let defaults = UserDefaults.standard
+        let key = "com.featureberry.sdk.alwaysShowWhatsNew"
+        let previous = defaults.object(forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        defaults.set(true, forKey: key)
         #expect(!FeatureBerry.shouldAlwaysShowWhatsNew(from: [:]))
+        #expect(FeatureBerry.shouldAlwaysShowWhatsNew(from: ["ShowWhatsNewAlways": 1]))
     }
 
     #if canImport(UIKit) && canImport(ReplayKit)
