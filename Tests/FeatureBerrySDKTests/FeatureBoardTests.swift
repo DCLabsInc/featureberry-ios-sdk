@@ -1,6 +1,50 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 @testable import FeatureBerrySDK
+
+private final class BoardRoadmapFallbackProtocol: URLProtocol, @unchecked Sendable {
+    static let identityHeaderSeen = NSLockingBox(false)
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let hasIdentity = request.value(forHTTPHeaderField: "X-FeatureBerry-Vendor-Id") != nil
+        let status = hasIdentity ? 500 : 200
+        if hasIdentity { Self.identityHeaderSeen.set(true) }
+        let data = Data(#"{"features":[{"id":7,"title":"Fallback"}]}"#.utf8)
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+private final class NSLockingBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) { self.value = value }
+
+    func get() -> Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func set(_ value: Value) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.value = value
+    }
+}
+
 #if canImport(UIKit) && canImport(SwiftUI) && canImport(ReplayKit)
 import Observation
 import UIKit
@@ -122,6 +166,23 @@ private final class BoardObservationCounter: @unchecked Sendable {
     @Test func initialBoardTabMapsToRequestedTab() {
         #expect(FeatureBerryFeatureBoardInitialTab.open.boardTab == .open)
         #expect(FeatureBerryFeatureBoardInitialTab.testing.boardTab == .testing)
+    }
+
+    @Test func roadmapRetriesWithoutIdentityAfterServerError() async throws {
+        BoardRoadmapFallbackProtocol.identityHeaderSeen.set(false)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [BoardRoadmapFallbackProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = FeatureBoardClient(
+            configuration: .init(
+                appShortName: "Sample", apiKey: "key",
+                baseURL: URL(string: "https://example.com")!),
+            session: session)
+        let response = try await client.fetchFeatures(identity: .init(
+            vendorId: "12345678-1234-1234-1234-123456789012", testerName: "Tester1234"))
+        #expect(BoardRoadmapFallbackProtocol.identityHeaderSeen.get())
+        #expect(response.features.map(\.id) == [7])
     }
 
     @Test func roadmapDecodesUnreadCommentsAndMedia() throws {
