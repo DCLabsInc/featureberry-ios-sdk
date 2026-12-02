@@ -222,7 +222,6 @@ public struct FeatureBoardSettingsSection: View {
     private let title: String
     private let releaseCodeword: String?
     @State private var sdk = FeatureBoardSDK.shared
-    @State private var sheetDestination: FeatureBoardSDK.Destination?
     @State private var devMode = FeatureBerry.DevMode
 
     public init(title: String = "XXX") {
@@ -285,25 +284,10 @@ public struct FeatureBoardSettingsSection: View {
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
             Task { await sdk.refreshCounts() }
         }
-        .onChange(of: sdk.destination) { _, destination in
-            if destination == nil {
-                sheetDestination = nil
-            } else if sheetDestination == nil {
-                sheetDestination = destination
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.devModeChangedNotification)) { _ in
             devMode = FeatureBerry.DevMode
         }
-        .sheet(item: Binding(
-            get: { sheetDestination },
-            set: { destination in
-                sheetDestination = destination
-                if destination == nil { sdk.dismissDestination() }
-            }
-        ), onDismiss: {
-            sheetDestination = nil
-            sdk.dismissDestination()
+        .sheet(item: $sdk.destination, onDismiss: {
             Task { await sdk.refreshCounts() }
         }) { _ in
             settingsSheet
@@ -322,7 +306,7 @@ public struct FeatureBoardSettingsSection: View {
 
     @ViewBuilder
     private var settingsSheet: some View {
-        if let destination = sheetDestination,
+        if let destination = sdk.destination,
            let configuration = FeatureBoardSDK.configuration {
             switch destination {
             case .reportBug:
@@ -350,20 +334,13 @@ public struct FeatureBoardSettingsSection: View {
     }
 
     private func open(_ destination: FeatureBoardSDK.Destination) {
-        guard sheetDestination == nil else { return }
-        guard FeatureBoardSDK.configuration != nil else {
-            sdk.dismissDestination()
-            sdk.openFeatureRequests()
-            sheetDestination = nil
-            return
-        }
+        guard sdk.destination == nil else { return }
         switch destination {
         case .reportBug: sdk.openReportBug()
         case .featureRequests: sdk.openFeatureRequests()
         case .testFeatures: sdk.openTestFeatures()
         case .updates: sdk.openUpdates()
         }
-        sheetDestination = destination
     }
 }
 
