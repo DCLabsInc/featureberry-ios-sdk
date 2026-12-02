@@ -18,6 +18,23 @@ import Testing
         #expect(!components.queryItems!.contains { $0.name == "apiKey" })
     }
 
+    @Test func settingsTitleUsesMarketingVersion() {
+        #expect(whatsNewSettingsTitle(from: [
+            "CFBundleShortVersionString": " 2.3 ", "CFBundleVersion": "45"
+        ]) == "New in v2.3")
+        #expect(whatsNewSettingsTitle(from: ["CFBundleShortVersionString": "  "]) == "What's New")
+        #expect(whatsNewSettingsTitle(from: nil) == "What's New")
+    }
+
+    @Test @MainActor func developerAlwaysShowSettingOverridesVersionChecks() {
+        let previous = FeatureBerry.alwaysShowWhatsNew
+        defer { FeatureBerry.alwaysShowWhatsNew = previous }
+        FeatureBerry.alwaysShowWhatsNew = true
+        #expect(FeatureBerry.shouldAlwaysShowWhatsNew(from: [:]))
+        FeatureBerry.alwaysShowWhatsNew = false
+        #expect(!FeatureBerry.shouldAlwaysShowWhatsNew(from: [:]))
+    }
+
     #if canImport(UIKit) && canImport(ReplayKit)
     @Suite @MainActor struct WhatsNewSessionTests {
         @Test func sessionButtonRequiresMatchingReleaseConfiguration() {

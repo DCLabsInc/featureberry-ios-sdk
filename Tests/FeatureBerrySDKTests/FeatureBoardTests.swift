@@ -56,6 +56,19 @@ private final class BoardObservationCounter: @unchecked Sendable {
         sdk.openUpdates()
         #expect(sdk.destination == .updates)
         #expect(sdk.destination?.kind == .updates)
+        let defaults = UserDefaults.standard
+        let presentationKey = FeatureBerry.whatsNewPresentationKey
+        let previousVersion = defaults.object(forKey: presentationKey)
+        defer { defaults.set(previousVersion, forKey: presentationKey) }
+        try #require(!FeatureBerry.shouldAlwaysShowWhatsNew(from: Bundle.main.infoDictionary))
+        if let version = FeatureBerry.whatsNewVersion(from: Bundle.main.infoDictionary) {
+            defaults.set(version, forKey: presentationKey)
+        }
+        FeatureBerry.CheckWhatsNew(releaseCodeword: " release-v2 ")
+        #expect(sdk.registeredReleaseCodeword(for: configuration) == "release-v2")
+        let differentApp = FeatureBoardConfiguration(
+            appShortName: "another-app", apiKey: "key", baseURL: configuration.baseURL)
+        #expect(sdk.registeredReleaseCodeword(for: differentApp) == nil)
         sdk.dismissDestination()
         #expect(sdk.destination == nil)
         sdk.openUpdates()
@@ -109,6 +122,36 @@ private final class BoardObservationCounter: @unchecked Sendable {
     @Test func initialBoardTabMapsToRequestedTab() {
         #expect(FeatureBerryFeatureBoardInitialTab.open.boardTab == .open)
         #expect(FeatureBerryFeatureBoardInitialTab.testing.boardTab == .testing)
+    }
+
+    @Test func roadmapDecodesUnreadCommentsAndMedia() throws {
+        let data = Data(#"""
+        {"features":[{
+          "id":9,"title":"Share photos","status":"Backlog","unreadAdminCommentCount":3,
+          "attachments":[
+            {"url":"https://cdn.example.com/photo.jpg","mimeType":"image/jpeg"},
+            {"fileUrl":"/videos/demo.mp4","type":"video/mp4"}
+          ]
+        }]}
+        """#.utf8)
+        let feature = try #require(JSONDecoder().decode(
+            FeatureBerryRoadmapResponse.self, from: data).features.first)
+        #expect(feature.unreadAdminCommentCount == 3)
+        #expect(feature.attachments.count == 2)
+        #expect(!feature.attachments[0].isVideo)
+        #expect(feature.attachments[1].isVideo)
+    }
+
+    @Test @MainActor func boardRecordingContextRestoresBugDraft() throws {
+        let context = BoardRecordingContext(
+            appShortName: "StepDog", baseURL: URL(string: "https://example.com")!,
+            codeword: "", email: "", feedback: "", bugTitle: "Crash on save",
+            bugDescription: "The app quits")
+        let restored = try JSONDecoder().decode(
+            BoardRecordingContext.self, from: JSONEncoder().encode(context))
+        #expect(restored.isBugReport)
+        #expect(restored.bugTitle == "Crash on save")
+        #expect(restored.bugDescription == "The app quits")
     }
 
     @Test func boardKindsFilterFeaturesAndOrderUpdatesNewestFirst() throws {

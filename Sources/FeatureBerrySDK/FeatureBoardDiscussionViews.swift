@@ -12,6 +12,8 @@ struct FeatureBoardBugReportsView: View {
     @State private var showingNewBug = false
     @State private var message: String?
     @State private var requestGeneration = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.featureBoardSettingsColors) private var colors
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -65,7 +67,8 @@ struct FeatureBoardBugReportsView: View {
                                         .background(.red, in: Capsule())
                                         .accessibilityLabel("\(bug.unreadAdminCommentCount) unread admin comments")
                                 }
-                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(colors.chevron(for: colorScheme))
                             }
                             .padding(.vertical, 8)
                             .contentShape(Rectangle())
@@ -105,7 +108,16 @@ struct FeatureBoardBugReportsView: View {
                 }
             }
         }
-        .task { await loadBugs() }
+        .task {
+            await FeatureBerrySessionManager.shared.recoverBoardSession(
+                appShortName: configuration.appShortName, apiKey: configuration.apiKey,
+                baseURL: configuration.baseURL)
+            if FeatureBerrySessionManager.shared.boardAwaitingFeedback,
+               FeatureBerrySessionManager.shared.boardContext?.isBugReport == true {
+                showingNewBug = true
+            }
+            await loadBugs()
+        }
         .onChange(of: path) { _, value in
             if value.isEmpty { Task { await loadBugs() } }
         }
@@ -113,10 +125,17 @@ struct FeatureBoardBugReportsView: View {
             if path.isEmpty { Task { await loadBugs() } }
         }
         .sheet(isPresented: $showingNewBug) {
-            FeatureBoardNewBugView(configuration: configuration) {
+            FeatureBoardNewBugView(
+                configuration: configuration,
+                recordingContext: FeatureBerrySessionManager.shared.boardAwaitingFeedback
+                    ? FeatureBerrySessionManager.shared.boardContext : nil,
+                onSubmitted: {
                 showingNewBug = false
                 Task { await loadBugs() }
-            }
+            }, onRecordingStarted: {
+                showingNewBug = false
+                dismiss()
+            })
         }
     }
 
@@ -187,12 +206,34 @@ struct FeatureBoardBugReportsView: View {
 @MainActor
 private struct FeatureBoardNewBugView: View {
     let configuration: FeatureBoardConfiguration
+    let recordingContext: BoardRecordingContext?
     let onSubmitted: () -> Void
+    let onRecordingStarted: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var description = ""
+    @State private var title: String
+    @State private var description: String
+    @State private var addVideo = false
+    @State private var hasRecording: Bool
+    @State private var showRecordingConfirmation = false
     @State private var isSubmitting = false
     @State private var message: String?
+    @ObservedObject private var sessionManager = FeatureBerrySessionManager.shared
+
+    init(
+        configuration: FeatureBoardConfiguration,
+        recordingContext: BoardRecordingContext? = nil,
+        onSubmitted: @escaping () -> Void,
+        onRecordingStarted: @escaping () -> Void = {}
+    ) {
+        self.configuration = configuration
+        self.recordingContext = recordingContext
+        self.onSubmitted = onSubmitted
+        self.onRecordingStarted = onRecordingStarted
+        _title = State(initialValue: recordingContext?.bugTitle ?? "")
+        _description = State(initialValue: recordingContext?.bugDescription ?? "")
+        _addVideo = State(initialValue: recordingContext != nil)
+        _hasRecording = State(initialValue: recordingContext != nil)
+    }
 
     var body: some View {
         NavigationStack {
@@ -201,6 +242,33 @@ private struct FeatureBoardNewBugView: View {
                     .textInputAutocapitalization(.sentences)
                 TextField("Description (optional)", text: $description, axis: .vertical)
                     .lineLimit(3...6)
+                if hasRecording {
+                    HStack {
+                        Text("Attach video")
+                        Spacer()
+                        if let duration = sessionManager.boardVideoDuration {
+                            Label(duration, systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        } else {
+                            Text("No video captured").foregroundStyle(.secondary)
+                        }
+                    }
+                    Button("Remove video", role: .destructive) {
+                        Task {
+                            await sessionManager.cancelSession()
+                            hasRecording = false
+                            addVideo = false
+                        }
+                    }
+                } else {
+                    Toggle("Add Video", isOn: Binding(
+                        get: { addVideo },
+                        set: { value in
+                            addVideo = value
+                            if value { showRecordingConfirmation = true }
+                        }))
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
+                }
                 if let message { Text(message).foregroundStyle(.red) }
             }
             .navigationTitle("New Bug")
@@ -211,6 +279,12 @@ private struct FeatureBoardNewBugView: View {
                     Button("Submit") { Task { await submit() } }
                         .disabled(isSubmitting || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            }
+            .alert("Record your session?", isPresented: $showRecordingConfirmation) {
+                Button("Cancel", role: .cancel) { addVideo = false }
+                Button("Start recording") { Task { await startRecording() } }
+            } message: {
+                Text("We will record your screen. Reproduce the bug, then press Stop at the top of the screen. The video will be attached to this bug report.")
             }
         }
     }
@@ -224,13 +298,45 @@ private struct FeatureBoardNewBugView: View {
         do {
             guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
                 appShortName: configuration.appShortName) else { return }
-            try await FeatureBoardDiscussionClient(configuration: configuration).submitBug(
-                title: trimmedTitle, description: trimmedDescription.isEmpty ? nil : trimmedDescription,
-                identity: identity)
+            if hasRecording {
+                try await sessionManager.submitBugRecording(
+                    title: trimmedTitle,
+                    description: trimmedDescription.isEmpty ? nil : trimmedDescription)
+            } else {
+                try await FeatureBoardDiscussionClient(configuration: configuration).submitBug(
+                    title: trimmedTitle, description: trimmedDescription.isEmpty ? nil : trimmedDescription,
+                    identity: identity)
+            }
             onSubmitted()
         } catch {
             guard !Task.isCancelled else { return }
             message = error.localizedDescription
+        }
+    }
+
+    private func startRecording() async {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty, !isSubmitting else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+        do {
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
+                appShortName: configuration.appShortName) else { return }
+            let context = BoardRecordingContext(
+                appShortName: configuration.appShortName,
+                baseURL: configuration.baseURL,
+                codeword: "",
+                email: "",
+                feedback: "",
+                testerName: identity.testerName,
+                vendorId: identity.vendorId,
+                bugTitle: trimmedTitle,
+                bugDescription: description.trimmingCharacters(in: .whitespacesAndNewlines))
+            try await sessionManager.startBoardRecording(context: context, apiKey: configuration.apiKey)
+            onRecordingStarted()
+        } catch {
+            addVideo = false
+            message = RecordingStartFailureMessage.message(for: error)
         }
     }
 }
@@ -289,7 +395,7 @@ struct FeatureBoardCommentsSection: View {
             let values = try await client.fetchComments(featureID: featureID, identity: identity)
             guard !Task.isCancelled, generation == requestGeneration else { return }
             comments = values
-            if isBug, let lastAdminComment = values.last(where: \.isAdmin) {
+            if let lastAdminComment = values.last(where: \.isAdmin) {
                 try await client.markRead(
                     featureID: featureID, lastAdminCommentID: lastAdminComment.id, identity: identity)
             }

@@ -133,7 +133,7 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
-@Suite @MainActor struct FeatureFlagEvaluationTests {
+@Suite(.serialized) @MainActor struct FeatureFlagEvaluationTests {
     @Test func testingModeUsesConfiguredSharedDefaults() throws {
         let suiteName = "FeatureBerrySDKTests.userIsTesting.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -154,7 +154,6 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         defaults.set(false, forKey: FeatureBerry.userIsTestingDefaultsKey)
         #expect(!FeatureBerry.userIsTesting)
     }
-
     @Test func configuringPreservesTestingMode() {
         let previousClient = FeatureBerry.client
         FeatureBerry.userIsTesting = true

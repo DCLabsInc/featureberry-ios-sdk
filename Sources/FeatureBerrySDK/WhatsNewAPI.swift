@@ -3,6 +3,14 @@ import Foundation
 import FoundationNetworking
 #endif
 
+func whatsNewSettingsTitle(from infoDictionary: [String: Any]?) -> String {
+    guard let version = (infoDictionary?["CFBundleShortVersionString"] as? String)?
+        .trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty else {
+        return "What's New"
+    }
+    return "New in v\(version)"
+}
+
 struct WhatsNewRelease: Decodable, Sendable {
     struct Feature: Decodable, Sendable {
         let title: String

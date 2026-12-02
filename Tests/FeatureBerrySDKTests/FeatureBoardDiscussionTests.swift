@@ -66,6 +66,9 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         case ("GET", "/api/sdk/v1/features/302/comments"):
             status = 302
             body = ""
+        case ("POST", "/api/sdk/v1/submissions/bugs"):
+            status = 200
+            body = #"{"id":44}"#
         default:
             status = 204
             body = ""
@@ -102,11 +105,17 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(comments[0].isAdmin)
         try await client.markRead(featureID: 4, lastAdminCommentID: 8, identity: identity)
         try await client.submitComment(featureID: 4, body: "Still broken", identity: identity)
-        try await client.submitBug(title: "Crash", description: nil, identity: identity)
+        let bugID = try await client.submitBug(title: "Crash", description: nil, identity: identity)
+        #expect(bugID == 44)
+        let videoURL = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "discussion-\(UUID().uuidString).mp4")
+        try Data("video".utf8).write(to: videoURL)
+        defer { try? FileManager.default.removeItem(at: videoURL) }
+        try await client.uploadBugVideo(bugID: 44, videoURL: videoURL, identity: identity)
 
         let captured = DiscussionMockProtocol.log.take()
         let requests = captured.map(\.request)
-        try #require(requests.count == 5)
+        try #require(requests.count == 6)
         #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key" })
         #expect(requests.allSatisfy {
             $0.value(forHTTPHeaderField: "X-FeatureBerry-Vendor-Id") == identity.vendorId
@@ -127,6 +136,11 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(bugBody["title"] as? String == "Crash")
         #expect(bugBody["appShortName"] as? String == "Example")
         #expect(bugBody["description"] == nil)
+        #expect(requests[5].url?.path == "/api/sdk/v1/bugs/44/video")
+        #expect(requests[5].value(forHTTPHeaderField: "Content-Type")?
+            .hasPrefix("multipart/form-data; boundary=") == true)
+        #expect(String(decoding: try #require(captured[5].body), as: UTF8.self)
+            .contains("name=\"video\""))
 
         await #expect(throws: FeatureBerryError.badStatus(401)) {
             try await client.fetchComments(featureID: 401, identity: identity)
