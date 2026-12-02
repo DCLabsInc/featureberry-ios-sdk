@@ -17,7 +17,7 @@ enum FeatureBoardKind {
     var title: String {
         switch self {
         case .featureRequests: "Feature requests"
-        case .testing: "Test new features"
+        case .testing: "Experimental features"
         case .updates: "Updates"
         }
     }

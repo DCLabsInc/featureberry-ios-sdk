@@ -241,7 +241,6 @@ public struct FeatureBoardSettingsSection: View {
     private let releaseCodeword: String?
     private let presentation: FeatureBoardPresentation
     @State private var sdk = FeatureBoardSDK.shared
-    @State private var devMode = FeatureBerry.DevMode
 
     public init(title: String = "XXX", presentation: FeatureBoardPresentation = .sheet) {
         self.title = title
@@ -277,7 +276,7 @@ public struct FeatureBoardSettingsSection: View {
             } pushed: { pushedPage(.featureRequests) }
             FeatureBoardSettingsRow(
                 presentation: presentation,
-                title: sdk.isTestMode ? "Testing new features" : "Test new features",
+                title: sdk.isTestMode ? "Experimental features on" : "Try experimental features",
                 systemImage: sdk.isTestMode ? "flask.fill" : "flask",
                 count: sdk.testFeatureCount,
                 unreadCount: sdk.testFeatureUnreadCount
@@ -290,13 +289,6 @@ public struct FeatureBoardSettingsSection: View {
             ) {
                 open(.updates)
             } pushed: { pushedPage(.updates) }
-            if devMode {
-                NavigationLink {
-                    FeatureBoardDevSettingsView()
-                } label: {
-                    Label("Dev Settings", systemImage: "hammer")
-                }
-            }
         } header: {
             Text(title)
         } footer: {
@@ -311,9 +303,6 @@ public struct FeatureBoardSettingsSection: View {
         .task { await sdk.refreshCounts() }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.configurationChangedNotification)) { _ in
             Task { await sdk.refreshCounts() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.devModeChangedNotification)) { _ in
-            devMode = FeatureBerry.DevMode
         }
         .sheet(item: $sdk.destination, onDismiss: {
             Task { await sdk.refreshCounts() }
@@ -424,28 +413,6 @@ private struct FeatureBoardSettingsRow<Page: View>: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(colors.chevron(for: colorScheme))
             }
-        }
-    }
-}
-
-@MainActor
-private struct FeatureBoardDevSettingsView: View {
-    @State private var alwaysShowWhatsNew = FeatureBerry.alwaysShowWhatsNew
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle("Always show What's New", isOn: $alwaysShowWhatsNew)
-                    .tint(.pink)
-            } header: {
-                Text("Developer")
-            } footer: {
-                Text("Shows What's New on every app launch after the app calls CheckWhatsNew.")
-            }
-        }
-        .navigationTitle("Dev Settings")
-        .onChange(of: alwaysShowWhatsNew) { _, value in
-            FeatureBerry.alwaysShowWhatsNew = value
         }
     }
 }
@@ -818,7 +785,7 @@ private struct FeatureBoardView: View {
 
     private var testingFooter: some View {
         HStack {
-            testerIdentity(kind == .testing ? (userIsTesting ? "Testing" : "Test") : "Voting")
+            testerIdentity(kind == .testing ? (userIsTesting ? "Trying" : "Try") : "Voting")
             Spacer()
             if kind == .testing {
                 Toggle("Testing", isOn: Binding(

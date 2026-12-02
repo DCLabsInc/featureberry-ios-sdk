@@ -51,6 +51,7 @@ public extension FeatureBerry {
                 }
                 let controller = UIHostingController(rootView: WhatsNewView(
                     release: release, client: api,
+                    showReviewsCloseButton: true,
                     onPresented: { UserDefaults.standard.set(version, forKey: whatsNewPresentationKey) }))
                 controller.modalPresentationStyle = .pageSheet
                 if let sheet = controller.sheetPresentationController {
@@ -110,7 +111,7 @@ struct WhatsNewSettingsView: View {
     var body: some View {
         Group {
             if let release {
-                WhatsNewView(release: release, client: client, onPresented: {})
+                WhatsNewView(release: release, client: client, showReviewsCloseButton: false, onPresented: {})
             } else {
                 FeatureBoardStack {
                     Group {
@@ -165,6 +166,7 @@ struct WhatsNewSettingsView: View {
 private struct WhatsNewView: View {
     let release: WhatsNewRelease
     let client: WhatsNewClient
+    let showReviewsCloseButton: Bool
     let onPresented: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.featureBoardPushed) private var pushed
@@ -178,9 +180,9 @@ private struct WhatsNewView: View {
                     Text(release.releaseName).font(.title2.bold())
                     featureSection("New features", status: "Shipped")
                     Divider()
-                    featureSection("Now testing", status: "Testing")
+                    featureSection("Experimental new features", status: "Testing")
                     if release.features.contains(where: { $0.status == "Testing" }) {
-                        Toggle("Show test features", isOn: Binding(
+                        Toggle("Try experimental new features", isOn: Binding(
                             get: { testingEnabled },
                             set: { value in
                                 Task {
@@ -205,7 +207,7 @@ private struct WhatsNewView: View {
             .navigationTitle("What's New")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !pushed {
+                if !pushed && (showReviewsCloseButton || !showReviews) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { dismiss() } label: {
                             Image(systemName: "xmark")
@@ -215,7 +217,8 @@ private struct WhatsNewView: View {
                 }
             }
             .navigationDestination(isPresented: $showReviews) {
-                ShowcasedReviewsView(client: client, onClose: { dismiss() })
+                ShowcasedReviewsView(
+                    client: client, showCloseButton: showReviewsCloseButton, onClose: { dismiss() })
             }
         }
         .onAppear {
@@ -231,7 +234,7 @@ private struct WhatsNewView: View {
     private func featureSection(_ title: String, status: String) -> some View {
         let features = release.features.filter { $0.status == status }
         if !features.isEmpty {
-            Text(title).font(.headline)
+            Text(title).font(.headline).foregroundStyle(.pink)
             ForEach(Array(features.enumerated()), id: \.offset) { _, feature in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(feature.title).font(.headline)
@@ -247,6 +250,7 @@ private struct WhatsNewView: View {
 @MainActor
 private struct ShowcasedReviewsView: View {
     let client: WhatsNewClient
+    let showCloseButton: Bool
     let onClose: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.requestReview) private var requestReview
@@ -294,8 +298,10 @@ private struct ShowcasedReviewsView: View {
         .navigationTitle("Reviews")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Close", action: onClose)
+            if showCloseButton {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close", action: onClose)
+                }
             }
         }
         .task { await loadReviews() }
