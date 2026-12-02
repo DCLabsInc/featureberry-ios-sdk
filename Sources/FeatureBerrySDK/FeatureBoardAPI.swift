@@ -564,6 +564,20 @@ struct FeatureBoardClient: Sendable {
     }
 
     func fetchFeatures(identity: FeatureBerryUserIdentity? = nil) async throws -> FeatureBerryRoadmapResponse {
+        do {
+            return try await fetchFeaturesResponse(identity: identity)
+        } catch let FeatureBerryError.api(status, _) where identity != nil && (500..<600).contains(status) {
+            return try await fetchFeaturesResponse(identity: nil)
+        } catch let FeatureBerryError.badStatus(status) where identity != nil && (500..<600).contains(status) {
+            return try await fetchFeaturesResponse(identity: nil)
+        } catch let FeatureBerryError.http(status, _) where identity != nil && (500..<600).contains(status) {
+            return try await fetchFeaturesResponse(identity: nil)
+        }
+    }
+
+    private func fetchFeaturesResponse(
+        identity: FeatureBerryUserIdentity?
+    ) async throws -> FeatureBerryRoadmapResponse {
         let request = try makeFeaturesRequest(identity: identity)
         let (data, response) = try await session.data(
             for: request, delegate: identity == nil ? nil : FeatureBoardNoRedirectDelegate.shared)
