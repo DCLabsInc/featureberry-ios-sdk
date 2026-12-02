@@ -306,31 +306,9 @@ public struct FeatureBoardSettingsSection: View {
             sdk.dismissDestination()
             Task { await sdk.refreshCounts() }
         }) { _ in
-            if let destination = sheetDestination {
-                if let configuration = FeatureBoardSDK.configuration {
-                    Group {
-                        if destination == .reportBug {
-                            FeatureBoardBugReportsView(configuration: configuration)
-                        } else if destination == .updates {
-                            FeatureBoardView(
-                                appShortName: configuration.appShortName,
-                                apiKey: configuration.apiKey,
-                                baseURL: configuration.baseURL,
-                                kind: destination.kind)
-                        } else {
-                            FeatureBoardView(
-                                appShortName: configuration.appShortName,
-                                apiKey: configuration.apiKey,
-                                baseURL: configuration.baseURL,
-                                kind: destination.kind)
-                        }
-                    }
-                }
+            settingsSheet
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-            } else {
-                Text(FeatureBerryError.featureFlagsNotConfigured.localizedDescription)
-            }
         }
         .alert("Feature Board", isPresented: Binding(
             get: { sdk.errorMessage != nil && sdk.destination == nil },
@@ -339,6 +317,25 @@ public struct FeatureBoardSettingsSection: View {
             Button("OK") { sdk.clearError() }
         } message: {
             Text(sdk.errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var settingsSheet: some View {
+        if let destination = sheetDestination,
+           let configuration = FeatureBoardSDK.configuration {
+            switch destination {
+            case .reportBug:
+                FeatureBoardBugReportsView(configuration: configuration)
+            case .featureRequests, .testFeatures, .updates:
+                FeatureBoardView(
+                    appShortName: configuration.appShortName,
+                    apiKey: configuration.apiKey,
+                    baseURL: configuration.baseURL,
+                    kind: destination.kind)
+            }
+        } else {
+            Text(FeatureBerryError.featureFlagsNotConfigured.localizedDescription)
         }
     }
 
@@ -401,9 +398,11 @@ private struct FeatureBoardDevSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Developer") {
+            Section {
                 Toggle("Always show What's New", isOn: $alwaysShowWhatsNew)
                     .tint(.pink)
+            } header: {
+                Text("Developer")
             } footer: {
                 Text("Shows What's New on every app launch after the app calls CheckWhatsNew.")
             }
