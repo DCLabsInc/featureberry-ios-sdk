@@ -374,8 +374,6 @@ struct FeatureBoardCommentsSection: View {
                 }
             }
             if let message { Text(message).font(.footnote).foregroundStyle(.red) }
-            Button("Refresh comments") { Task { await loadComments() } }
-                .disabled(isLoading)
             TextField("Write a comment", text: $comment, axis: .vertical)
                 .lineLimit(2...5)
             Button("Add comment") { Task { await submitComment() } }
@@ -396,7 +394,8 @@ struct FeatureBoardCommentsSection: View {
             guard !Task.isCancelled, generation == requestGeneration else { return }
             comments = values
             if let lastAdminComment = values.last(where: \.isAdmin) {
-                try await client.markRead(
+                // Best effort: a failed read receipt must not hide loaded comments.
+                try? await client.markRead(
                     featureID: featureID, lastAdminCommentID: lastAdminComment.id, identity: identity)
             }
             guard !Task.isCancelled, generation == requestGeneration else { return }
