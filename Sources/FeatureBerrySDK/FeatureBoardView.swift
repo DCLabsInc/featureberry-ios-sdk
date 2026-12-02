@@ -191,7 +191,17 @@ private struct FeatureBoardSettingsColorsKey: EnvironmentKey {
     static let defaultValue = FeatureBoardSettingsColors()
 }
 
+private struct FeatureBoardPushedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// True when a board page is pushed on the host's navigation stack instead of shown in a sheet.
+    var featureBoardPushed: Bool {
+        get { self[FeatureBoardPushedKey.self] }
+        set { self[FeatureBoardPushedKey.self] = newValue }
+    }
+
     var featureBoardSettingsColors: FeatureBoardSettingsColors {
         get { self[FeatureBoardSettingsColorsKey.self] }
         set { self[FeatureBoardSettingsColorsKey.self] = newValue }
@@ -216,52 +226,70 @@ extension View {
     }
 }
 
+/// How the settings rows show their pages.
+public enum FeatureBoardPresentation: Sendable {
+    /// Pages open in a sheet. Works anywhere.
+    case sheet
+    /// Pages slide in from the right on the host's navigation stack. The settings screen must be inside a `NavigationStack`.
+    case push
+}
+
 /// A native settings section for reporting bugs and opening the Feature Board.
 @MainActor
 public struct FeatureBoardSettingsSection: View {
     private let title: String
     private let releaseCodeword: String?
+    private let presentation: FeatureBoardPresentation
     @State private var sdk = FeatureBoardSDK.shared
     @State private var devMode = FeatureBerry.DevMode
 
-    public init(title: String = "XXX") {
+    public init(title: String = "XXX", presentation: FeatureBoardPresentation = .sheet) {
         self.title = title
         self.releaseCodeword = nil
+        self.presentation = presentation
     }
 
-    public init(title: String = "XXX", releaseCodeword: String) {
+    public init(
+        title: String = "XXX", releaseCodeword: String,
+        presentation: FeatureBoardPresentation = .sheet
+    ) {
         self.title = title
         self.releaseCodeword = releaseCodeword
+        self.presentation = presentation
     }
 
     public var body: some View {
         @Bindable var sdk = sdk
         Section {
             FeatureBoardSettingsRow(
+                presentation: presentation,
                 title: "Report a bug", systemImage: "ladybug", count: nil,
                 unreadCount: sdk.bugUnreadCount
             ) {
                 open(.reportBug)
-            }
+            } pushed: { pushedPage(.reportBug) }
             FeatureBoardSettingsRow(
+                presentation: presentation,
                 title: "Feature requests", systemImage: "lightbulb", count: sdk.featureRequestCount,
                 unreadCount: sdk.featureRequestUnreadCount
             ) {
                 open(.featureRequests)
-            }
+            } pushed: { pushedPage(.featureRequests) }
             FeatureBoardSettingsRow(
+                presentation: presentation,
                 title: sdk.isTestMode ? "Testing new features" : "Test new features",
                 systemImage: sdk.isTestMode ? "flask.fill" : "flask",
                 count: sdk.testFeatureCount,
                 unreadCount: sdk.testFeatureUnreadCount
             ) {
                 open(.testFeatures)
-            }
+            } pushed: { pushedPage(.testFeatures) }
             FeatureBoardSettingsRow(
+                presentation: presentation,
                 title: Self.updatesTitle, systemImage: "sparkles", count: nil, unreadCount: 0
             ) {
                 open(.updates)
-            }
+            } pushed: { pushedPage(.updates) }
             if devMode {
                 NavigationLink {
                     FeatureBoardDevSettingsView()
@@ -304,10 +332,19 @@ public struct FeatureBoardSettingsSection: View {
         }
     }
 
-    @ViewBuilder
     private var settingsSheet: some View {
-        if let destination = sdk.destination,
-           let configuration = FeatureBoardSDK.configuration {
+        settingsPage(for: sdk.destination)
+    }
+
+    private func pushedPage(_ destination: FeatureBoardSDK.Destination) -> some View {
+        settingsPage(for: destination)
+            .environment(\.featureBoardPushed, true)
+            .onDisappear { Task { await sdk.refreshCounts() } }
+    }
+
+    @ViewBuilder
+    private func settingsPage(for destination: FeatureBoardSDK.Destination?) -> some View {
+        if let destination, let configuration = FeatureBoardSDK.configuration {
             switch destination {
             case .reportBug:
                 FeatureBoardBugReportsView(configuration: configuration)
@@ -335,6 +372,7 @@ public struct FeatureBoardSettingsSection: View {
 
     private func open(_ destination: FeatureBoardSDK.Destination) {
         guard sdk.destination == nil else { return }
+        guard presentation == .sheet else { return }
         switch destination {
         case .reportBug: sdk.openReportBug()
         case .featureRequests: sdk.openFeatureRequests()
@@ -345,32 +383,43 @@ public struct FeatureBoardSettingsSection: View {
 }
 
 @MainActor
-private struct FeatureBoardSettingsRow: View {
+private struct FeatureBoardSettingsRow<Page: View>: View {
+    let presentation: FeatureBoardPresentation
     let title: String
     let systemImage: String
     let count: Int?
     let unreadCount: Int
     let action: () -> Void
+    @ViewBuilder let pushed: () -> Page
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.featureBoardSettingsColors) private var colors
 
     var body: some View {
-        Button(action: action) {
-            HStack {
-                Label {
-                    Text(title).foregroundStyle(colors.text(for: colorScheme) ?? .primary)
-                } icon: {
-                    Image(systemName: systemImage).foregroundStyle(colors.icon(for: colorScheme) ?? .accentColor)
-                }
-                Spacer()
-                if unreadCount > 0 {
-                    UnreadBadge(count: unreadCount)
-                }
-                if let count, count > 0 {
-                    Text("\(count)")
-                        .font(.subheadline)
-                        .foregroundStyle(colors.count(for: colorScheme) ?? .secondary)
-                }
+        switch presentation {
+        case .sheet:
+            Button(action: action) { content(showsChevron: true) }
+        case .push:
+            NavigationLink { pushed() } label: { content(showsChevron: false) }
+        }
+    }
+
+    private func content(showsChevron: Bool) -> some View {
+        HStack {
+            Label {
+                Text(title).foregroundStyle(colors.text(for: colorScheme) ?? .primary)
+            } icon: {
+                Image(systemName: systemImage).foregroundStyle(colors.icon(for: colorScheme) ?? .accentColor)
+            }
+            Spacer()
+            if unreadCount > 0 {
+                UnreadBadge(count: unreadCount)
+            }
+            if let count, count > 0 {
+                Text("\(count)")
+                    .font(.subheadline)
+                    .foregroundStyle(colors.count(for: colorScheme) ?? .secondary)
+            }
+            if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(colors.chevron(for: colorScheme))
@@ -574,6 +623,20 @@ public enum FeatureBerryFeatureBoard {
 }
 
 @MainActor
+struct FeatureBoardStack<Content: View>: View {
+    @Environment(\.featureBoardPushed) private var pushed
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if pushed {
+            content()
+        } else {
+            NavigationStack { content() }
+        }
+    }
+}
+
+@MainActor
 private struct FeatureBoardView: View {
     private enum PendingAction {
         case vote(String)
@@ -588,7 +651,8 @@ private struct FeatureBoardView: View {
     @State private var response: FeatureBerryRoadmapResponse?
     @State private var recoveryFeature: FeatureBerryRoadmapFeature?
     @State private var kind: FeatureBoardKind
-    @State private var navigationPath: [Int] = []
+    @State private var selectedFeatureID: Int?
+    @Environment(\.featureBoardPushed) private var pushed
     @State private var userIsTesting = FeatureBerry.userIsTesting
     @State private var isLoading = true
     @State private var isShowingSuggestion: Bool
@@ -623,8 +687,9 @@ private struct FeatureBoardView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
+        FeatureBoardStack {
             VStack(spacing: 0) {
+            if !pushed {
             HStack {
                 Button {
                     dismiss()
@@ -654,6 +719,7 @@ private struct FeatureBoardView: View {
                 }
             }
             .padding(.horizontal)
+            }
 
             if isLoading {
                 Spacer()
@@ -675,7 +741,7 @@ private struct FeatureBoardView: View {
                         hasReached: reachedCodewords.contains(
                             feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
                         onVote: { vote(feature) },
-                        onOpen: { navigationPath.append(feature.id) })
+                        onOpen: { selectedFeatureID = feature.id })
                     .listRowSeparator(.visible)
                 }
                 .listStyle(.plain)
@@ -685,8 +751,18 @@ private struct FeatureBoardView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if kind != .updates { testingFooter }
             }
-            .navigationBarBackButtonHidden()
-            .navigationDestination(for: Int.self) { id in
+            .navigationBarBackButtonHidden(!pushed)
+            .navigationTitle(pushed ? kind.title : "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if pushed, kind == .featureRequests {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { isShowingSuggestion = true } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Suggest a feature")
+                    }
+                }
+            }
+            .navigationDestination(item: $selectedFeatureID) { id in
                 if let feature = (recoveryFeature?.id == id ? recoveryFeature : nil)
                     ?? response?.features.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
@@ -720,7 +796,7 @@ private struct FeatureBoardView: View {
                 }) ?? FeatureBerryRoadmapFeature(pendingRecording: context)
                 recoveryFeature = feature
                 kind = .testing
-                navigationPath = [feature.id]
+                selectedFeatureID = feature.id
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in

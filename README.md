@@ -83,6 +83,15 @@ on each app launch. An explicit codeword takes precedence. If neither is availab
 the row shows an error instead of loading an unrelated release. The version comes
 from `CFBundleShortVersionString`; if missing, the row says **What's New**.
 
+By default each row opens its page in a sheet. If your settings screen is inside a
+`NavigationStack`, pass `presentation: .push` to slide pages in from the right with
+the system back button instead. Do not use `.push` outside a `NavigationStack`;
+the rows would do nothing.
+
+```swift
+FeatureBoardSettingsSection(title: "Feedback", presentation: .push)
+```
+
 Customize the row icon, text, count and list-chevron colors per appearance:
 
 ```swift

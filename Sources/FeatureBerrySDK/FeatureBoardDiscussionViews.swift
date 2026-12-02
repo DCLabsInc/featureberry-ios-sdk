@@ -8,7 +8,8 @@ struct FeatureBoardBugReportsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var bugs: [FeatureBoardBug] = []
     @State private var submittedBugs: [FeatureBoardBug] = []
-    @State private var path: [Int] = []
+    @State private var selectedBugID: Int?
+    @Environment(\.featureBoardPushed) private var pushed
     @State private var isLoading = false
     @State private var showingNewBug = false
     @State private var message: String?
@@ -17,7 +18,7 @@ struct FeatureBoardBugReportsView: View {
     @Environment(\.featureBoardSettingsColors) private var colors
 
     var body: some View {
-        NavigationStack(path: $path) {
+        FeatureBoardStack {
             Group {
                 if isLoading && bugs.isEmpty {
                     ProgressView("Loading bug reports")
@@ -32,7 +33,7 @@ struct FeatureBoardBugReportsView: View {
                 } else {
                     List(bugs) { bug in
                         Button {
-                            path.append(bug.id)
+                            selectedBugID = bug.id
                         } label: {
                             HStack(spacing: 14) {
                                 VStack(alignment: .leading, spacing: 6) {
@@ -90,7 +91,9 @@ struct FeatureBoardBugReportsView: View {
             .navigationTitle("Bug reports")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } }
+                if !pushed {
+                    ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } }
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 Button("New Bug") { Task { await startNewBug() } }
@@ -100,7 +103,7 @@ struct FeatureBoardBugReportsView: View {
                     .padding()
                     .background(.bar)
             }
-            .navigationDestination(for: Int.self) { id in
+            .navigationDestination(item: $selectedBugID) { id in
                 if let bug = bugs.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
                         feature: bug.feature, appShortName: configuration.appShortName,
@@ -119,11 +122,11 @@ struct FeatureBoardBugReportsView: View {
             }
             await loadBugs()
         }
-        .onChange(of: path) { _, value in
-            if value.isEmpty { Task { await loadBugs() } }
+        .onChange(of: selectedBugID) { _, value in
+            if value == nil { Task { await loadBugs() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            if path.isEmpty { Task { await loadBugs() } }
+            if selectedBugID == nil { Task { await loadBugs() } }
         }
         .sheet(isPresented: $showingNewBug) {
             FeatureBoardNewBugView(

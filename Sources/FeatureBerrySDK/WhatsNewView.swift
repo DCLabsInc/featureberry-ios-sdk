@@ -97,6 +97,7 @@ struct WhatsNewSettingsView: View {
     let configuration: FeatureBoardConfiguration
     let releaseCodeword: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.featureBoardPushed) private var pushed
     @State private var release: WhatsNewRelease?
     @State private var error: String?
     @State private var isLoading = true
@@ -111,7 +112,7 @@ struct WhatsNewSettingsView: View {
             if let release {
                 WhatsNewView(release: release, client: client, onPresented: {})
             } else {
-                NavigationStack {
+                FeatureBoardStack {
                     Group {
                         if isLoading {
                             ProgressView("Loading What's New")
@@ -127,8 +128,10 @@ struct WhatsNewSettingsView: View {
                     }
                     .navigationTitle("What's New")
                     .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Close") { dismiss() }
+                        if !pushed {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Close") { dismiss() }
+                            }
                         }
                     }
                 }
@@ -164,11 +167,12 @@ private struct WhatsNewView: View {
     let client: WhatsNewClient
     let onPresented: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.featureBoardPushed) private var pushed
     @State private var showReviews = false
     @State private var testingEnabled = FeatureBerry.userIsTesting
 
     var body: some View {
-        NavigationStack {
+        FeatureBoardStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(release.releaseName).font(.title2.bold())
@@ -201,11 +205,13 @@ private struct WhatsNewView: View {
             .navigationTitle("What's New")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                if !pushed {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel("Close")
                     }
-                    .accessibilityLabel("Close")
                 }
             }
             .navigationDestination(isPresented: $showReviews) {
