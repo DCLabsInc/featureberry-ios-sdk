@@ -18,10 +18,12 @@ struct FeatureBoardBug: Decodable, Identifiable, Sendable {
     }
 
     init(from decoder: Decoder) throws {
-        feature = try FeatureBerryRoadmapFeature(from: decoder)
+        // Every entry from the bugs endpoint is a bug, even when the server omits `isBug` or the unread count.
+        let decoded = try FeatureBerryRoadmapFeature(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        unreadAdminCommentCount = try container.decode(Int.self, forKey: .unreadAdminCommentCount)
-        guard feature.id > 0, feature.isBug, unreadAdminCommentCount >= 0 else {
+        unreadAdminCommentCount = try container.decodeIfPresent(Int.self, forKey: .unreadAdminCommentCount) ?? 0
+        feature = decoded.markedAsBug()
+        guard feature.id > 0, unreadAdminCommentCount >= 0 else {
             throw DecodingError.dataCorruptedError(
                 forKey: .unreadAdminCommentCount, in: container, debugDescription: "Invalid bug or unread count")
         }
@@ -60,7 +62,19 @@ struct FeatureBoardDiscussionClient: Sendable {
         self.session = session
     }
 
-    private struct BugResponse: Decodable { let bugs: [FeatureBoardBug] }
+    /// Skips malformed entries so one bad bug does not hide the rest.
+    private struct BugResponse: Decodable {
+        let bugs: [FeatureBoardBug]
+        private struct Lossy: Decodable {
+            let bug: FeatureBoardBug?
+            init(from decoder: Decoder) throws { bug = try? FeatureBoardBug(from: decoder) }
+        }
+        private enum CodingKeys: String, CodingKey { case bugs }
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            bugs = try container.decode([Lossy].self, forKey: .bugs).compactMap(\.bug)
+        }
+    }
     private struct CommentResponse: Decodable { let comments: [FeatureBoardComment] }
     private struct BugSubmissionResponse: Decodable {
         let id: Int?

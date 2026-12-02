@@ -158,14 +158,17 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    @Test func bugListRejectsNonBugsAndInvalidUnreadCounts() {
-        for json in [
-            #"{"id":1,"title":"Not a bug","isBug":false,"unreadAdminCommentCount":0}"#,
-            #"{"id":1,"title":"Bug","isBug":true,"unreadAdminCommentCount":-1}"#
-        ] {
-            #expect(throws: DecodingError.self) {
-                try JSONDecoder().decode(FeatureBoardBug.self, from: Data(json.utf8))
-            }
+    @Test func bugListRejectsInvalidUnreadCounts() {
+        let json = #"{"id":1,"title":"Bug","isBug":true,"unreadAdminCommentCount":-1}"#
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(FeatureBoardBug.self, from: Data(json.utf8))
         }
+    }
+
+    @Test func bugListToleratesMissingBugFlagAndUnreadCount() throws {
+        let json = #"{"id":7,"title":"Older server bug"}"#
+        let bug = try JSONDecoder().decode(FeatureBoardBug.self, from: Data(json.utf8))
+        #expect(bug.feature.isBug)
+        #expect(bug.unreadAdminCommentCount == 0)
     }
 }

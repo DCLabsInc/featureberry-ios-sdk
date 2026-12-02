@@ -7,6 +7,7 @@ struct FeatureBoardBugReportsView: View {
     let configuration: FeatureBoardConfiguration
     @Environment(\.dismiss) private var dismiss
     @State private var bugs: [FeatureBoardBug] = []
+    @State private var submittedBugs: [FeatureBoardBug] = []
     @State private var path: [Int] = []
     @State private var isLoading = false
     @State private var showingNewBug = false
@@ -129,8 +130,13 @@ struct FeatureBoardBugReportsView: View {
                 configuration: configuration,
                 recordingContext: FeatureBerrySessionManager.shared.boardAwaitingFeedback
                     ? FeatureBerrySessionManager.shared.boardContext : nil,
-                onSubmitted: {
+                onSubmitted: { submitted in
                 showingNewBug = false
+                if let submitted {
+                    submittedBugs.removeAll { $0.id == submitted.id }
+                    submittedBugs.append(submitted)
+                    bugs = (bugs.filter { $0.id != submitted.id } + [submitted]).sorted { $0.id > $1.id }
+                }
                 Task { await loadBugs() }
             }, onRecordingStarted: {
                 showingNewBug = false
@@ -175,11 +181,19 @@ struct FeatureBoardBugReportsView: View {
             guard !Task.isCancelled, generation == requestGeneration else { return }
             if roadmapBugs == nil, case let .failure(error) = ownResult { throw error }
             var merged = (try? ownResult.get()) ?? []
-            let known = Set(merged.map(\.id))
-            merged += (roadmapBugs ?? []).filter { !known.contains($0.id) }.map { FeatureBoardBug(feature: $0) }
-            let values = merged.sorted { $0.id > $1.id }
-            bugs = values
-            message = nil
+            var known = Set(merged.map(\.id))
+            let roadmapOnly = (roadmapBugs ?? []).filter { !known.contains($0.id) }.map { FeatureBoardBug(feature: $0) }
+            merged += roadmapOnly
+            known.formUnion(roadmapOnly.map(\.id))
+            // Keep just-submitted bugs visible until the server lists them.
+            submittedBugs.removeAll { known.contains($0.id) }
+            merged += submittedBugs
+            bugs = merged.sorted { $0.id > $1.id }
+            if case let .failure(error) = ownResult {
+                message = "Couldn't load all of your bug reports. \(error.localizedDescription)"
+            } else {
+                message = nil
+            }
         } catch {
             guard !Task.isCancelled, generation == requestGeneration else { return }
             message = error.localizedDescription
@@ -207,7 +221,7 @@ struct FeatureBoardBugReportsView: View {
 private struct FeatureBoardNewBugView: View {
     let configuration: FeatureBoardConfiguration
     let recordingContext: BoardRecordingContext?
-    let onSubmitted: () -> Void
+    let onSubmitted: (FeatureBoardBug?) -> Void
     let onRecordingStarted: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
@@ -222,7 +236,7 @@ private struct FeatureBoardNewBugView: View {
     init(
         configuration: FeatureBoardConfiguration,
         recordingContext: BoardRecordingContext? = nil,
-        onSubmitted: @escaping () -> Void,
+        onSubmitted: @escaping (FeatureBoardBug?) -> Void,
         onRecordingStarted: @escaping () -> Void = {}
     ) {
         self.configuration = configuration
@@ -298,16 +312,19 @@ private struct FeatureBoardNewBugView: View {
         do {
             guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
                 appShortName: configuration.appShortName) else { return }
+            let submittedDescription = trimmedDescription.isEmpty ? nil : trimmedDescription
+            let createdID: Int?
             if hasRecording {
-                try await sessionManager.submitBugRecording(
-                    title: trimmedTitle,
-                    description: trimmedDescription.isEmpty ? nil : trimmedDescription)
+                createdID = try await sessionManager.submitBugRecording(
+                    title: trimmedTitle, description: submittedDescription)
             } else {
-                try await FeatureBoardDiscussionClient(configuration: configuration).submitBug(
-                    title: trimmedTitle, description: trimmedDescription.isEmpty ? nil : trimmedDescription,
-                    identity: identity)
+                createdID = try await FeatureBoardDiscussionClient(configuration: configuration).submitBug(
+                    title: trimmedTitle, description: submittedDescription, identity: identity)
             }
-            onSubmitted()
+            onSubmitted(createdID.map {
+                FeatureBoardBug(feature: FeatureBerryRoadmapFeature(
+                    submittedBugID: $0, title: trimmedTitle, description: submittedDescription))
+            })
         } catch {
             guard !Task.isCancelled else { return }
             message = error.localizedDescription
