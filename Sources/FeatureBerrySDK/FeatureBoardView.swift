@@ -259,7 +259,7 @@ public struct FeatureBoardSettingsSection: View {
                 open(.testFeatures)
             }
             FeatureBoardSettingsRow(
-                title: "Updates", systemImage: "sparkles", count: sdk.updatesCount, unreadCount: 0
+                title: Self.updatesTitle, systemImage: "sparkles", count: nil, unreadCount: 0
             ) {
                 open(.updates)
             }
@@ -327,7 +327,11 @@ public struct FeatureBoardSettingsSection: View {
             switch destination {
             case .reportBug:
                 FeatureBoardBugReportsView(configuration: configuration)
-            case .featureRequests, .testFeatures, .updates:
+            case .updates:
+                WhatsNewSettingsView(
+                    configuration: configuration,
+                    releaseCodeword: releaseCodeword ?? sdk.registeredReleaseCodeword(for: configuration))
+            case .featureRequests, .testFeatures:
                 FeatureBoardView(
                     appShortName: configuration.appShortName,
                     apiKey: configuration.apiKey,
@@ -337,6 +341,12 @@ public struct FeatureBoardSettingsSection: View {
         } else {
             Text(FeatureBerryError.featureFlagsNotConfigured.localizedDescription)
         }
+    }
+
+    private static var updatesTitle: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        guard let version, !version.isEmpty else { return "Updates" }
+        return "Version \(version) updates"
     }
 
     private func open(_ destination: FeatureBoardSDK.Destination) {

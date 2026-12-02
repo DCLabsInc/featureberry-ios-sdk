@@ -349,7 +349,8 @@ public final class FeatureBerrySessionManager: ObservableObject {
         if tooLarge { presentOversizeAlert(in: scene, savedToPhotos: saved, bytes: size) }
     }
 
-    func submitBugRecording(title: String, description: String?) async throws {
+    @discardableResult
+    func submitBugRecording(title: String, description: String?) async throws -> Int {
         guard isActive, awaitingFeedback, !boardSubmitting,
               var context = boardContext, context.isBugReport,
               let client = boardClient else {
@@ -384,6 +385,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
         let scene = Self.activeScene()
         await finishSession()
         if tooLarge { presentOversizeAlert(in: scene, savedToPhotos: saved, bytes: size) }
+        return bugID
     }
 
     @MainActor

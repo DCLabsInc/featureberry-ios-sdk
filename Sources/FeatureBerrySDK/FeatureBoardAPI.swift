@@ -279,6 +279,47 @@ public struct FeatureBerryRoadmapFeature: Decodable, Identifiable, Sendable {
         featureDetailURL = nil
     }
 
+    init(submittedBugID: Int, title: String, description: String?) {
+        id = submittedBugID
+        self.title = title
+        self.description = description
+        status = "Open"
+        horizon = nil
+        priority = nil
+        voteCount = 0
+        links = [:]
+        codeword = nil
+        hasVoted = false
+        isBug = true
+        unreadAdminCommentCount = 0
+        attachments = []
+        sortDate = nil
+        featureDetailURL = nil
+    }
+
+    /// A copy flagged as a bug, for entries from the bugs endpoint that omit `isBug`.
+    func markedAsBug() -> FeatureBerryRoadmapFeature {
+        FeatureBerryRoadmapFeature(copying: self, isBug: true)
+    }
+
+    private init(copying other: FeatureBerryRoadmapFeature, isBug: Bool) {
+        id = other.id
+        title = other.title
+        description = other.description
+        status = other.status
+        horizon = other.horizon
+        priority = other.priority
+        voteCount = other.voteCount
+        links = other.links
+        codeword = other.codeword
+        hasVoted = other.hasVoted
+        self.isBug = isBug
+        unreadAdminCommentCount = other.unreadAdminCommentCount
+        attachments = other.attachments
+        sortDate = other.sortDate
+        featureDetailURL = other.featureDetailURL
+    }
+
     public var detailURL: String? {
         Self.link(in: links, matching: ["FeatureDetail", "featureDetail", "detail", "details"])
             ?? featureDetailURL
