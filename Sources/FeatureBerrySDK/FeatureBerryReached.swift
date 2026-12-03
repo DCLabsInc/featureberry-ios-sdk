@@ -23,7 +23,6 @@ extension FeatureBerry {
               let client, let flagClient else { return }
 
         guard let identity = try? FeatureBerryIdentity.current(appShortName: client.appShortName) else { return }
-        handledReached.insert(codeword)
 
         let reached = ReachedFeatures(
             appShortName: client.appShortName, baseURL: client.baseURL, vendorId: identity.vendorId,
@@ -33,8 +32,14 @@ extension FeatureBerry {
             defaults: flagDefaults, namespace: "featureberry.reachedSynced")
         if !reached.codewords.contains(codeword) {
             reached.setReached(true, for: codeword)
-            NotificationCenter.default.post(name: featureReachedNotification, object: nil)
         }
+        NotificationCenter.default.post(name: featureReachedNotification, object: codeword)
+
+        // Reached state is local and immediate. The API requires a tester name, so wait until
+        // the user has accepted one before sending or updating the reached record.
+        guard !identity.testerName.isEmpty else { return }
+
+        handledReached.insert(codeword)
         guard forceSyncedUpdate || !synced.codewords.contains(codeword) else { return }
 
         let appShortName = client.appShortName

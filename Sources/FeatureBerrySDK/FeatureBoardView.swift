@@ -769,8 +769,12 @@ private struct FeatureBoardView: View {
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
             userIsTesting = FeatureBerry.userIsTesting
         }
-        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.featureReachedNotification)) { _ in
-            loadIdentityAndProgress()
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.featureReachedNotification)) { notification in
+            if let codeword = notification.object as? String {
+                reachedCodewords.insert(codeword.trimmingCharacters(in: .whitespacesAndNewlines))
+            } else {
+                loadIdentityAndProgress()
+            }
         }
         .sheet(isPresented: $isShowingSuggestion) {
             suggestionForm
