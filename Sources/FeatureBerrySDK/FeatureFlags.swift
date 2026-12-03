@@ -369,6 +369,7 @@ public enum FeatureBerry {
             flagDefaults.set(values.mapValues { $0.rawValue }, forKey: flagsDefaultsKey)
         }
         NotificationCenter.default.post(name: flagsDidUpdate, object: nil)
+        if userIsTesting { reportReachedForTestingFlags() }
     }
 
     static func flagHorizon(for codeword: String) -> FeatureBerryHorizon? {
@@ -450,6 +451,7 @@ public enum FeatureBerry {
         var updatedFlags = flags
         updatedFlags[codeword] = value
         setFlags(updatedFlags)
+        if value == .testing, userIsTesting { reportReached(codeword) }
         return value
     }
 

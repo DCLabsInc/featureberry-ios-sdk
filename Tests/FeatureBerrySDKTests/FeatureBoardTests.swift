@@ -272,6 +272,23 @@ private final class BoardObservationCounter: @unchecked Sendable {
         #expect(store.codewords.isEmpty)
     }
 
+    @Test func submittedFeatureFeedbackIsScopedAndRestorable() throws {
+        let suiteName = "FeatureBoardTests.feedback.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let url = try #require(URL(string: "https://example.com"))
+        let store = SubmittedFeatureFeedback(
+            appShortName: "app", baseURL: url, vendorId: "tester", defaults: defaults)
+        let otherTester = SubmittedFeatureFeedback(
+            appShortName: "app", baseURL: url, vendorId: "other", defaults: defaults)
+
+        #expect(store.feedback(for: "prairie-bison") == nil)
+        store.setFeedback("The new flow feels much faster", for: "prairie-bison")
+        #expect(store.feedback(for: "prairie-bison") == "The new flow feels much faster")
+        #expect(otherTester.feedback(for: "prairie-bison") == nil)
+        #expect(store.feedback(for: "other-feature") == nil)
+    }
+
     @Test func feedbackRequiresReachUnlessRecoveringRecording() {
         #expect(!BoardFeedbackAccess.canSubmit(hasReached: false, recoveringRecording: false))
         #expect(BoardFeedbackAccess.canSubmit(hasReached: true, recoveringRecording: false))

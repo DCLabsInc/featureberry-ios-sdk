@@ -197,9 +197,9 @@ private struct WhatsNewView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.pink)
                         .frame(maxWidth: .infinity)
-                    Text("Powered by 🍓FeatureBerry")
+                    Text("Powered by FeatureBerry")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(uiColor: .tertiaryLabel))
                         .frame(maxWidth: .infinity)
                 }
                 .padding()

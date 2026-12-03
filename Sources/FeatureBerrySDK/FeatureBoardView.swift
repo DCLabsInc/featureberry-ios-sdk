@@ -292,9 +292,9 @@ public struct FeatureBoardSettingsSection: View {
         } header: {
             Text(title)
         } footer: {
-            Text("Powered by 🍓FeatureBerry")
+            Text("Powered by FeatureBerry")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(uiColor: .tertiaryLabel))
                 .frame(maxWidth: .infinity)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
@@ -769,6 +769,9 @@ private struct FeatureBoardView: View {
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
             userIsTesting = FeatureBerry.userIsTesting
         }
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.featureReachedNotification)) { _ in
+            loadIdentityAndProgress()
+        }
         .sheet(isPresented: $isShowingSuggestion) {
             suggestionForm
                 .presentationDetents([.medium, .large])
@@ -960,6 +963,7 @@ struct FeatureBoardDetail: View {
     @State private var showRecordingConfirmation = false
     @State private var isRecoveringRecording = false
     @State private var isSubmitting = false
+    @State private var isFeedbackSubmitted = false
     @State private var message: String?
     @ObservedObject private var sessionManager = FeatureBerrySessionManager.shared
 
@@ -1001,7 +1005,7 @@ struct FeatureBoardDetail: View {
                 LabeledContent("Votes", value: String(feature.voteCount))
             }
             FeatureBoardMediaSection(attachments: feature.attachments, baseURL: baseURL)
-            if feature.id > 0 {
+            if feature.id > 0 && feature.boardTab != .testing {
                 FeatureBoardCommentsSection(
                     featureID: feature.id, isBug: feature.isBug,
                     configuration: FeatureBoardConfiguration(
@@ -1011,9 +1015,13 @@ struct FeatureBoardDetail: View {
                 Section("Feedback") {
                     TextField("Share your feedback", text: $feedback, axis: .vertical)
                         .lineLimit(4...8)
-                        .disabled(pendingRecording?.testRecordId != nil)
+                        .disabled(pendingRecording?.testRecordId != nil || isFeedbackSubmitted)
                     if pendingRecording?.testRecordId != nil {
                         Text("Feedback was submitted. Retry to finish uploading the video.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else if isFeedbackSubmitted {
+                        Text("Feedback submitted")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -1037,7 +1045,12 @@ struct FeatureBoardDetail: View {
                                     do {
                                         let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
                                         onTested(codeword, vendorId ?? identity.vendorId)
-                                        feedback = ""
+                                        SubmittedFeatureFeedback(
+                                            appShortName: appShortName,
+                                            baseURL: baseURL,
+                                            vendorId: vendorId ?? identity.vendorId
+                                        ).setFeedback(feedback, for: codeword)
+                                        isFeedbackSubmitted = true
                                         message = "Your feedback was submitted without the video."
                                     } catch {
                                         message = error.localizedDescription
@@ -1065,6 +1078,7 @@ struct FeatureBoardDetail: View {
                             .foregroundStyle(.secondary)
                     }
                     Button {
+                        guard !isFeedbackSubmitted else { return }
                         if canSubmitFeedback {
                             Task { await submitFeedback() }
                         } else {
@@ -1073,7 +1087,7 @@ struct FeatureBoardDetail: View {
                     } label: {
                         Label("Submit feedback", systemImage: canSubmitFeedback ? "paperplane" : "lock")
                     }
-                        .disabled(codeword.isEmpty || isSubmitting)
+                        .disabled(codeword.isEmpty || isSubmitting || isFeedbackSubmitted)
                 }
             }
         }
@@ -1083,6 +1097,18 @@ struct FeatureBoardDetail: View {
             if let context = pendingRecording {
                 isRecoveringRecording = true
                 feedback = context.feedback
+                isFeedbackSubmitted = context.testRecordId != nil
+            } else if feedback.isEmpty,
+                      let identity = try? FeatureBerryIdentity.current(appShortName: appShortName) {
+                let storedFeedback = SubmittedFeatureFeedback(
+                    appShortName: appShortName,
+                    baseURL: baseURL,
+                    vendorId: identity.vendorId
+                ).feedback(for: codeword)
+                if let storedFeedback {
+                    feedback = storedFeedback
+                    isFeedbackSubmitted = true
+                }
             }
         }
         .alert("Record your session?", isPresented: $showRecordingConfirmation) {
@@ -1121,7 +1147,12 @@ struct FeatureBoardDetail: View {
                 try await client.submitTestResult(result, telemetry: telemetry)
             }
             onTested(codeword, recordingVendorId ?? identity.vendorId)
-            feedback = ""
+            SubmittedFeatureFeedback(
+                appShortName: appShortName,
+                baseURL: baseURL,
+                vendorId: recordingVendorId ?? identity.vendorId
+            ).setFeedback(feedback, for: codeword)
+            isFeedbackSubmitted = true
             addVideo = false
             isRecoveringRecording = false
             message = "Thanks for your feedback!"

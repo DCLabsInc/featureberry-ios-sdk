@@ -106,10 +106,10 @@ Form {
 
 Omitted colors keep the system defaults; chevrons default to the system's light
 tertiary label color. The section shows rows for bugs, feature requests, testing
-and **New in v[version]**, with "Powered by 🍓FeatureBerry" underneath.
+and **New in v[version]**, with "Powered by FeatureBerry" underneath.
 Report a bug opens the device's bug list. An unread admin-comment count
 appears in red on the Report a bug, Feature requests, and Try experimental features
-rows. Open an item to see its details and comments, or tap **New Bug**
+rows. Open a bug or feature request to see its details and comments, or tap **New Bug**
 to submit a report with an optional screen recording. The backend filters bug
 reports by vendor ID; this is not
 secure authentication, as explained below. Open feature-request details also
@@ -167,6 +167,8 @@ submission completes, reopen the same board after relaunch to recover the pendin
 recording and, after a crash, its crash log. Pending board recordings must be
 resolved before starting another test session. Existing pending recordings can
 still be submitted even if they were created before reached tracking. The board
+retains submitted Experimental feature feedback on this device and shows it
+again when the feature detail is reopened.
 footer shows "Voting as" (feature requests), or "Try as" / "Trying as" (testing) with the
 tester name, and controls `FeatureBerry.userIsTesting`; the
 What's New testing toggle updates the same setting. No name is assigned or shown
