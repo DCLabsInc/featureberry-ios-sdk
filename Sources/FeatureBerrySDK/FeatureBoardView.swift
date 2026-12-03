@@ -886,11 +886,14 @@ private struct FeatureBoardView: View {
             let reached = ReachedFeatures(
                 appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId,
                 defaults: FeatureBerry.flagDefaults)
+            let legacyReached = ReachedFeatures(
+                appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
             let tested = TestedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
             try FeatureBoardProgressMigration.migrate(
                 appShortName: appShortName, baseURL: baseURL, identity: identity,
                 defaults: FeatureBerry.flagDefaults)
             reachedCodewords = reached.codewords
+            reachedCodewords.formUnion(legacyReached.codewords)
             reachedCodewords.formUnion(response?.features.compactMap { feature in
                 let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 return !codeword.isEmpty
@@ -914,6 +917,8 @@ private struct FeatureBoardView: View {
             reachedCodewords = ReachedFeatures(
                 appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId,
                 defaults: FeatureBerry.flagDefaults).codewords
+            reachedCodewords.formUnion(ReachedFeatures(
+                appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId).codewords)
             if let response {
                 FeatureBoardSDK.shared.updateCounts(response, configuration: FeatureBoardConfiguration(
                     appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))

@@ -211,6 +211,9 @@ enum FeatureBoardProgressMigration {
         guard !defaults.bool(forKey: key) else { return }
         let reached = ReachedFeatures(
             appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId, defaults: defaults)
+        let legacyReached = ReachedFeatures(
+            appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId, defaults: .standard)
+        for codeword in legacyReached.codewords { reached.setReached(true, for: codeword) }
         if let oldName = defaults.string(forKey: "featureberry.testerName.\(appShortName)") {
             let oldReached = ReachedFeatures(
                 appShortName: appShortName, baseURL: baseURL, vendorId: oldName, defaults: defaults)
