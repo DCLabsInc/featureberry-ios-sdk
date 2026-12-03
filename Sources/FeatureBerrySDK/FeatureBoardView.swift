@@ -887,6 +887,13 @@ private struct FeatureBoardView: View {
             let tested = TestedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
             try FeatureBoardProgressMigration.migrate(appShortName: appShortName, baseURL: baseURL, identity: identity)
             reachedCodewords = reached.codewords
+            reachedCodewords.formUnion(response?.features.compactMap { feature in
+                let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return !codeword.isEmpty
+                    && FeatureBerry.isLocallyReached(
+                        appShortName: appShortName, baseURL: baseURL, codeword: codeword)
+                    ? codeword : nil
+            } ?? [])
             testedCodewords = tested.codewords
             testerName = identity.testerName
         } catch {

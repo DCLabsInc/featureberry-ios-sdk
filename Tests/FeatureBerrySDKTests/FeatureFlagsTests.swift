@@ -294,6 +294,20 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         FeatureBerry.userIsTesting = false
     }
 
+    @Test func locallyReachedFlagsAreScopedToAppAndServer() throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let otherURL = try #require(URL(string: "https://other.example"))
+        let previous = FeatureBerry.locallyReachedCodewords
+        FeatureBerry.locallyReachedCodewords = []
+        defer { FeatureBerry.locallyReachedCodewords = previous }
+
+        FeatureBerry.markLocallyReached(appShortName: "app", baseURL: url, codeword: "prairie-bison")
+
+        #expect(FeatureBerry.isLocallyReached(appShortName: "app", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(appShortName: "other", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(appShortName: "app", baseURL: otherURL, codeword: "prairie-bison"))
+    }
+
     @Test func liveOrUserIsTestingFlagsPassForLiveOrOptedInTestingFeatures() {
         FeatureBerry.cacheHorizon(.shipped, for: "live")
         FeatureBerry.cacheHorizon(.testing, for: "testing")
