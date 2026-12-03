@@ -584,6 +584,10 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let identity = FeatureBerryUserIdentity(vendorId: "vendor", testerName: "HappyBunny1234")
         defaults.set("OldName1234", forKey: "featureberry.testerName.app")
         defaults.set("old@example.com", forKey: "featureberry.email.app")
+        let standardReached = ReachedFeatures(
+            appShortName: "app", baseURL: url, vendorId: identity.vendorId)
+        standardReached.setReached(true, for: "legacy-standard")
+        defer { standardReached.setReached(false, for: "legacy-standard") }
         ReachedFeatures(appShortName: "app", baseURL: url, vendorId: "OldName1234", defaults: defaults)
             .setReached(true, for: "reached")
         TestedFeatures(appShortName: "app", baseURL: url, vendorId: "old@example.com", defaults: defaults)
@@ -591,9 +595,11 @@ private final class BoardObservationCounter: @unchecked Sendable {
         let reached = ReachedFeatures(appShortName: "app", baseURL: url, vendorId: identity.vendorId, defaults: defaults)
         let tested = TestedFeatures(appShortName: "app", baseURL: url, vendorId: identity.vendorId, defaults: defaults)
         try FeatureBoardProgressMigration.migrate(appShortName: "app", baseURL: url, identity: identity, defaults: defaults)
-        #expect(reached.codewords == ["reached"])
+        #expect(reached.codewords.contains("reached"))
+        #expect(reached.codewords.contains("legacy-standard"))
         #expect(tested.codewords == ["tested"])
         reached.setReached(false, for: "reached")
+        reached.setReached(false, for: "legacy-standard")
         try FeatureBoardProgressMigration.migrate(appShortName: "app", baseURL: url, identity: identity, defaults: defaults)
         #expect(reached.codewords.isEmpty)
     }
