@@ -196,16 +196,14 @@ if FeatureBerry.Feature("timber-bamboo").Testing {
 `.Testing` passes only when the feature's status is Testing and the user is in testing
 mode. When it passes, evaluating it marks the feature as reached on the device, ticks
 it in the Testing list, and reports it once to the API below. A failed report is retried
-on the next launch. Enabling testing mode reports all currently Testing feature
-codewords, so a reached record is created with the accepted tester name even before
-each flag is evaluated. `.LiveOrUserIsTesting` remains available for code that should pass
+on the next launch. `.LiveOrUserIsTesting` remains available for code that should pass
 for shipped features or opted-in testing features.
 No extra host-app call is needed after `.Testing`: `codeword` must match the Experimental
 feature returned by `/api/sdk/v1/features`, and the tester must have testing mode enabled.
 Reached tracking does not require the tester name to have been accepted: the checkbox
 ticks immediately on the device, while the reached API call waits until the tester accepts
-a name. Once accepted, the SDK reposts currently Testing feature codewords with `testerName`
-so the API can fill in the name by upsert.
+a name. Only `.Testing` evaluation marks a feature reached; enabling testing mode or
+loading/refetching flags does not mark any feature reached.
 
 **Backend spec: `POST /api/sdk/v1/tests/reached`**
 

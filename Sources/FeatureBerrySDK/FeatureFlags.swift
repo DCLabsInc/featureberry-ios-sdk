@@ -257,7 +257,6 @@ public enum FeatureBerry {
             flagDefaults.set(newValue, forKey: userIsTestingDefaultsKey)
             NotificationCenter.default.post(name: userIsTestingChangedNotification, object: nil)
             onUserIsTestingChanged?(newValue)
-            if newValue { reportReachedForTestingFlags() }
         }
     }
 
@@ -265,13 +264,6 @@ public enum FeatureBerry {
     public static var UserIsTesting: Bool { userIsTesting }
 
     public static var isTestingSessionEnabled: Bool { userIsTesting }
-
-    static func reportReachedForTestingFlags(forceSyncedUpdate: Bool = false) {
-        guard userIsTesting else { return }
-        for (codeword, horizon) in flags where horizon == .testing {
-            reportReached(codeword, forceSyncedUpdate: forceSyncedUpdate)
-        }
-    }
 
     /// Changes testing mode. The first time the user enables it they are asked to accept a tester name.
     /// Returns the resulting state; enabling is cancelled if the user declines the name.
@@ -393,7 +385,6 @@ public enum FeatureBerry {
             flagDefaults.set(values.mapValues { $0.rawValue }, forKey: flagsDefaultsKey)
         }
         NotificationCenter.default.post(name: flagsDidUpdate, object: nil)
-        if userIsTesting { reportReachedForTestingFlags() }
     }
 
     static func flagHorizon(for codeword: String) -> FeatureBerryHorizon? {
@@ -475,7 +466,6 @@ public enum FeatureBerry {
         var updatedFlags = flags
         updatedFlags[codeword] = value
         setFlags(updatedFlags)
-        if value == .testing, userIsTesting { reportReached(codeword) }
         return value
     }
 
@@ -528,9 +518,7 @@ public struct FeatureBerryFeatureFlag {
 
     public var LiveOrUserIsTesting: Bool {
         let horizon = FeatureBerry.flagHorizon(for: codeword)
-        let isTesting = horizon == .testing && FeatureBerry.userIsTesting
-        if isTesting { FeatureBerry.reportReached(codeword) }
-        return horizon == .shipped || isTesting
+        return horizon == .shipped || (horizon == .testing && FeatureBerry.userIsTesting)
     }
 }
 
