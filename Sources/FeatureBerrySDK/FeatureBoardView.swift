@@ -294,7 +294,7 @@ public struct FeatureBoardSettingsSection: View {
         } footer: {
             Text("Powered by FeatureBerry")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(uiColor: .quaternaryLabel))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)

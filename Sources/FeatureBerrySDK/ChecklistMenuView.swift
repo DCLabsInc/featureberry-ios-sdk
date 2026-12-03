@@ -50,7 +50,7 @@ private struct TestBarberBrand: View {
             Text("FeatureBerry")
         }
         .font(.headline)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color(uiColor: .tertiaryLabel))
         .fixedSize()
         .accessibilityElement(children: .combine)
     }

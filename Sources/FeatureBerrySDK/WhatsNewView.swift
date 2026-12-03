@@ -199,7 +199,7 @@ private struct WhatsNewView: View {
                         .frame(maxWidth: .infinity)
                     Text("Powered by FeatureBerry")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(uiColor: .quaternaryLabel))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding()

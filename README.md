@@ -204,7 +204,8 @@ No extra host-app call is needed after `.Testing`: `codeword` must match the Exp
 feature returned by `/api/sdk/v1/features`, and the tester must have testing mode enabled.
 Reached tracking does not require the tester name to have been accepted: the checkbox
 ticks immediately on the device, while the reached API call waits until the tester accepts
-a name. Once accepted, the SDK posts currently Testing feature codewords with `testerName`.
+a name. Once accepted, the SDK reposts currently Testing feature codewords with `testerName`
+so the API can fill in the name by upsert.
 
 **Backend spec: `POST /api/sdk/v1/tests/reached`**
 
