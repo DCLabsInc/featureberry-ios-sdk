@@ -19,8 +19,7 @@ extension FeatureBerry {
     /// are retried the next time the feature is evaluated.
     static func reportReached(_ codeword: String, forceSyncedUpdate: Bool = false) {
         let codeword = codeword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !codeword.isEmpty, forceSyncedUpdate || !handledReached.contains(codeword),
-              let client, let flagClient else { return }
+        guard !codeword.isEmpty, let client, let flagClient else { return }
 
         guard let identity = try? FeatureBerryIdentity.current(appShortName: client.appShortName) else { return }
 
@@ -39,8 +38,10 @@ extension FeatureBerry {
         // the user has accepted one before sending or updating the reached record.
         guard !identity.testerName.isEmpty else { return }
 
+        guard forceSyncedUpdate || (!handledReached.contains(codeword) && !synced.codewords.contains(codeword)) else {
+            return
+        }
         handledReached.insert(codeword)
-        guard forceSyncedUpdate || !synced.codewords.contains(codeword) else { return }
 
         let appShortName = client.appShortName
         Task {
