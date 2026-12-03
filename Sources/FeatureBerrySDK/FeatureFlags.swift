@@ -308,7 +308,7 @@ public enum FeatureBerry {
         flagsLoadError = nil
         client = FeatureBerryFeatureClient(apiKey: apiKey, appShortName: appShortName, baseURL: baseURL)
         flagClient = FeatureBerryClient(configuration: FeatureBerryConfiguration(
-            apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID))
+            apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID, appShortName: appShortName))
         configureFlagStorage(appGroupID: appGroupID)
         NotificationCenter.default.post(name: configurationChangedNotification, object: nil)
         Task { try? await refreshFeatures() }
@@ -334,7 +334,18 @@ public enum FeatureBerry {
             task = flagsLoadTask
         } else {
             let request = Task {
-                try await flagClient.get("/flags", as: FeatureBerryFlagsResponse.self).flags
+                guard let appShortName = flagClient.configuration.appShortName,
+                      !appShortName.isEmpty
+                else {
+                    throw FeatureBerryError.featureFlagsNotConfigured
+                }
+                var allowed = CharacterSet.urlQueryAllowed
+                allowed.remove(charactersIn: "&=+#")
+                let encoded = appShortName.addingPercentEncoding(withAllowedCharacters: allowed) ?? appShortName
+                return try await flagClient.get(
+                    "/flags?appShortName=\(encoded)",
+                    as: FeatureBerryFlagsResponse.self
+                ).flags
             }
             flagsLoadTask = request
             task = request
