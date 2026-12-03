@@ -50,9 +50,7 @@ enum FeatureBerryIdentity {
             BoardTesterName.generate(excluding: previous, vendorIdentifier: identity.vendorId)
         }) else { return nil }
         accept(name, defaults: defaults)
-        let accepted = FeatureBerryUserIdentity(vendorId: identity.vendorId, testerName: name)
-        FeatureBerry.reportReachedForTestingFlags(forceSyncedUpdate: true)
-        return accepted
+        return FeatureBerryUserIdentity(vendorId: identity.vendorId, testerName: name)
         #else
         throw FeatureBerryIdentityError.unavailable
         #endif

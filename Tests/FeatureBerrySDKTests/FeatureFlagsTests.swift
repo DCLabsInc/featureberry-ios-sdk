@@ -324,6 +324,43 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         FeatureBerry.userIsTesting = false
     }
 
+    @Test func onlyTestingPropertyEvaluationMarksAFeatureReached() throws {
+        let suiteName = "FeatureBerrySDKTests.reachedEvaluation.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let url = try #require(URL(string: "https://portal.example"))
+        let previousClient = FeatureBerry.client
+        let previousDefaults = FeatureBerry.flagDefaults
+        let previousFlags = FeatureBerry.flags
+        let previousUserIsTesting = FeatureBerry.userIsTesting
+        defer {
+            FeatureBerry.client = previousClient
+            FeatureBerry.flagDefaults = previousDefaults
+            FeatureBerry.flags = previousFlags
+            FeatureBerry.userIsTesting = previousUserIsTesting
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        FeatureBerry.flagDefaults = defaults
+        FeatureBerry.flags = [:]
+        FeatureBerry.client = FeatureBerryFeatureClient(
+            apiKey: "sdk-key", appShortName: "app", baseURL: url)
+        FeatureBerry.cacheHorizon(.testing, for: "prairie-bison")
+        FeatureBerry.cacheHorizon(.testing, for: "second-bison")
+        FeatureBerry.userIsTesting = true
+
+        #expect(FeatureBerry.Feature("prairie-bison").LiveOrUserIsTesting)
+        #expect(!FeatureBerry.isLocallyReached(
+            appShortName: "app", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(
+            appShortName: "app", baseURL: url, codeword: "second-bison"))
+
+        #expect(FeatureBerry.Feature("prairie-bison").Testing)
+        #expect(FeatureBerry.isLocallyReached(
+            appShortName: "app", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(
+            appShortName: "app", baseURL: url, codeword: "second-bison"))
+    }
+
     @Test func locallyReachedFlagsAreScopedToAppAndServer() throws {
         let url = try #require(URL(string: "https://example.com"))
         let otherURL = try #require(URL(string: "https://other.example"))
