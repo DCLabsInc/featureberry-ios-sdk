@@ -203,7 +203,8 @@ for shipped features or opted-in testing features.
 No extra host-app call is needed after `.Testing`: `codeword` must match the Experimental
 feature returned by `/api/sdk/v1/features`, and the tester must have testing mode enabled.
 Reached tracking does not require the tester name to have been accepted; `testerName` is
-omitted from the API request in that case.
+omitted from the first API request in that case. Once the tester accepts a name, the SDK
+reposts currently Testing feature codewords so the API can fill in `testerName` by upsert.
 
 **Backend spec: `POST /api/sdk/v1/tests/reached`**
 

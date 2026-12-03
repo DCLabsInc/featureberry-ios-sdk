@@ -253,10 +253,10 @@ public enum FeatureBerry {
 
     public static var isTestingSessionEnabled: Bool { userIsTesting }
 
-    static func reportReachedForTestingFlags() {
+    static func reportReachedForTestingFlags(forceSyncedUpdate: Bool = false) {
         guard userIsTesting else { return }
         for (codeword, horizon) in flags where horizon == .testing {
-            reportReached(codeword)
+            reportReached(codeword, forceSyncedUpdate: forceSyncedUpdate)
         }
     }
 
