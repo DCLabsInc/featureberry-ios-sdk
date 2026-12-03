@@ -17,9 +17,9 @@ extension FeatureBerry {
 
     /// Marks a Testing feature as reached on this device and tells FeatureBerry once. Failed reports
     /// are retried the next time the feature is evaluated.
-    static func reportReached(_ codeword: String) {
+    static func reportReached(_ codeword: String, forceSyncedUpdate: Bool = false) {
         let codeword = codeword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !codeword.isEmpty, !handledReached.contains(codeword),
+        guard !codeword.isEmpty, forceSyncedUpdate || !handledReached.contains(codeword),
               let client, let flagClient else { return }
 
         guard let identity = try? FeatureBerryIdentity.current(appShortName: client.appShortName) else { return }
@@ -35,7 +35,7 @@ extension FeatureBerry {
             reached.setReached(true, for: codeword)
             NotificationCenter.default.post(name: featureReachedNotification, object: nil)
         }
-        guard !synced.codewords.contains(codeword) else { return }
+        guard forceSyncedUpdate || !synced.codewords.contains(codeword) else { return }
 
         let appShortName = client.appShortName
         Task {
