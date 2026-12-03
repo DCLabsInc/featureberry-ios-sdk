@@ -776,6 +776,9 @@ private struct FeatureBoardView: View {
                 loadIdentityAndProgress()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.flagsDidUpdate)) { _ in
+            loadIdentityAndProgress()
+        }
         .sheet(isPresented: $isShowingSuggestion) {
             suggestionForm
                 .presentationDetents([.medium, .large])
