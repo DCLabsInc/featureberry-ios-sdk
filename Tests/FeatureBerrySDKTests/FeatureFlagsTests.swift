@@ -32,7 +32,13 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let isFlagsRequest = request.url?.path == "/api/sdk/v1/flags"
         let isFailure = request.url?.host == "failure.example"
-        let statusCode = isFlagsRequest ? (isFailure ? 503 : 200) : 404
+        let hasAppShortName = request.url.flatMap { url in
+            URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "appShortName" })?.value
+        } != nil
+        let statusCode = isFlagsRequest
+            ? (isFailure ? 503 : (hasAppShortName ? 200 : 400))
+            : 404
         let body = statusCode == 200
             ? #"{"flags":{"prairie-bison":"Shipped","testing-bison":"Testing"}}"#
             : #"{"error":"unavailable","message":"Flag service unavailable."}"#
@@ -198,7 +204,8 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         sessionConfiguration.protocolClasses = [FeatureFlagsMockProtocol.self]
         let session = URLSession(configuration: sessionConfiguration)
         let configuration = FeatureBerryConfiguration(
-            apiKey: "sdk-key", baseURL: URL(string: "https://portal.example")!, appGroupID: suiteName)
+            apiKey: "sdk-key", baseURL: URL(string: "https://portal.example")!,
+            appGroupID: suiteName, appShortName: "sample")
         #expect(configuration.appGroupID == suiteName)
         FeatureBerry.flagClient = FeatureBerryClient(configuration: configuration, session: session)
         FeatureBerry.flagDefaults = defaults
@@ -257,7 +264,8 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         sessionConfiguration.protocolClasses = [FeatureFlagsMockProtocol.self]
         let session = URLSession(configuration: sessionConfiguration)
         FeatureBerry.flagClient = FeatureBerryClient(configuration: FeatureBerryConfiguration(
-            apiKey: "sdk-key", baseURL: URL(string: "https://failure.example")!), session: session)
+            apiKey: "sdk-key", baseURL: URL(string: "https://failure.example")!,
+            appShortName: "sample"), session: session)
         FeatureBerry.flags = ["cached": .shipped]
         FeatureBerry.flagsLoadError = nil
         defer {

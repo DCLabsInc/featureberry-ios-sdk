@@ -12,15 +12,18 @@ public struct FeatureBerryConfiguration: Sendable {
     public var apiKey: String
     public var baseURL: URL
     public var appGroupID: String?
+    public var appShortName: String?
 
     public init(
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
-        appGroupID: String? = nil
+        appGroupID: String? = nil,
+        appShortName: String? = nil
     ) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.baseURL = baseURL
         self.appGroupID = appGroupID
+        self.appShortName = appShortName
     }
 }
 
