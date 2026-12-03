@@ -23,16 +23,6 @@ extension FeatureBerry {
               let client, let flagClient else { return }
 
         guard let identity = try? FeatureBerryIdentity.current(appShortName: client.appShortName) else { return }
-        if identity.testerName.isEmpty {
-            let appShortName = client.appShortName
-            Task { @MainActor in
-                guard let identity = try? await FeatureBerryIdentity.acceptedIdentity(appShortName: appShortName),
-                      !identity.testerName.isEmpty
-                else { return }
-                reportReached(codeword)
-            }
-            return
-        }
         handledReached.insert(codeword)
 
         let reached = ReachedFeatures(

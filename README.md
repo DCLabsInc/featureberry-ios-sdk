@@ -200,6 +200,10 @@ on the next launch. Enabling testing mode reports all currently Testing feature
 codewords, so a reached record is created with the accepted tester name even before
 each flag is evaluated. `.LiveOrUserIsTesting` remains available for code that should pass
 for shipped features or opted-in testing features.
+No extra host-app call is needed after `.Testing`: `codeword` must match the Experimental
+feature returned by `/api/sdk/v1/features`, and the tester must have testing mode enabled.
+Reached tracking does not require the tester name to have been accepted; `testerName` is
+omitted from the API request in that case.
 
 **Backend spec: `POST /api/sdk/v1/tests/reached`**
 
