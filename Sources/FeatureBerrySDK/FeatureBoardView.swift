@@ -883,9 +883,13 @@ private struct FeatureBoardView: View {
     private func loadIdentityAndProgress() {
         do {
             let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
-            let reached = ReachedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
+            let reached = ReachedFeatures(
+                appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId,
+                defaults: FeatureBerry.flagDefaults)
             let tested = TestedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
-            try FeatureBoardProgressMigration.migrate(appShortName: appShortName, baseURL: baseURL, identity: identity)
+            try FeatureBoardProgressMigration.migrate(
+                appShortName: appShortName, baseURL: baseURL, identity: identity,
+                defaults: FeatureBerry.flagDefaults)
             reachedCodewords = reached.codewords
             reachedCodewords.formUnion(response?.features.compactMap { feature in
                 let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -908,7 +912,8 @@ private struct FeatureBoardView: View {
             let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
             response = try await client.fetchFeatures(identity: identity)
             reachedCodewords = ReachedFeatures(
-                appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId).codewords
+                appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId,
+                defaults: FeatureBerry.flagDefaults).codewords
             if let response {
                 FeatureBoardSDK.shared.updateCounts(response, configuration: FeatureBoardConfiguration(
                     appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))

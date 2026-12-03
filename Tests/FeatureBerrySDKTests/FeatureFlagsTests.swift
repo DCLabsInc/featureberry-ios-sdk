@@ -134,6 +134,28 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
 }
 
 @Suite(.serialized) @MainActor struct FeatureFlagEvaluationTests {
+    @Test func appGroupReachedRecordsUseConfiguredDefaults() throws {
+        let suiteName = "FeatureBerrySDKTests.reached.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let previousDefaults = FeatureBerry.flagDefaults
+        defer {
+            FeatureBerry.flagDefaults = previousDefaults
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        FeatureBerry.configureFlagStorage(appGroupID: suiteName)
+        let url = try #require(URL(string: "https://example.com"))
+        let reached = ReachedFeatures(
+            appShortName: "app", baseURL: url, vendorId: "tester",
+            defaults: FeatureBerry.flagDefaults)
+        reached.setReached(true, for: "prairie-bison")
+
+        let boardRead = ReachedFeatures(
+            appShortName: "app", baseURL: url, vendorId: "tester",
+            defaults: FeatureBerry.flagDefaults)
+        #expect(boardRead.codewords == ["prairie-bison"])
+    }
+
     @Test func testingModeUsesConfiguredSharedDefaults() throws {
         let suiteName = "FeatureBerrySDKTests.userIsTesting.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
