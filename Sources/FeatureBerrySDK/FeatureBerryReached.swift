@@ -33,8 +33,8 @@ extension FeatureBerry {
             defaults: flagDefaults, namespace: "featureberry.reachedSynced")
         if !reached.codewords.contains(codeword) {
             reached.setReached(true, for: codeword)
-            NotificationCenter.default.post(name: featureReachedNotification, object: nil)
         }
+        NotificationCenter.default.post(name: featureReachedNotification, object: codeword)
         guard forceSyncedUpdate || !synced.codewords.contains(codeword) else { return }
 
         let appShortName = client.appShortName
