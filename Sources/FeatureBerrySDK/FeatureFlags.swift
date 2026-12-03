@@ -227,6 +227,19 @@ public enum FeatureBerry {
     private static var flagsLoadGeneration = 0
     static var flags: [String: FeatureBerryHorizon] = [:]
     static var isPresentingWhatsNew = false
+    static var locallyReachedCodewords: Set<String> = []
+
+    static func isLocallyReached(appShortName: String, baseURL: URL, codeword: String) -> Bool {
+        let scope = [appShortName, baseURL.absoluteString, codeword]
+        let key = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? codeword
+        return locallyReachedCodewords.contains(key)
+    }
+
+    static func markLocallyReached(appShortName: String, baseURL: URL, codeword: String) {
+        let scope = [appShortName, baseURL.absoluteString, codeword]
+        let key = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? codeword
+        locallyReachedCodewords.insert(key)
+    }
     /// Posted on the main actor whenever the cached feature flag map changes.
     public static let flagsDidUpdate = Notification.Name("FeatureBerry.flagsDidUpdate")
     /// The most recent flag-load error, if the last fetch failed.

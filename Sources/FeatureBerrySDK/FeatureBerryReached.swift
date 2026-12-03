@@ -19,11 +19,16 @@ extension FeatureBerry {
     /// are retried the next time the feature is evaluated.
     static func reportReached(_ codeword: String, forceSyncedUpdate: Bool = false) {
         let codeword = codeword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !codeword.isEmpty, forceSyncedUpdate || !handledReached.contains(codeword),
-              let client, let flagClient else { return }
+        guard !codeword.isEmpty else { return }
+
+        if let client {
+            markLocallyReached(appShortName: client.appShortName, baseURL: client.baseURL, codeword: codeword)
+        }
+        NotificationCenter.default.post(name: featureReachedNotification, object: codeword)
+
+        guard let client, let flagClient else { return }
 
         guard let identity = try? FeatureBerryIdentity.current(appShortName: client.appShortName) else { return }
-        handledReached.insert(codeword)
 
         let reached = ReachedFeatures(
             appShortName: client.appShortName, baseURL: client.baseURL, vendorId: identity.vendorId,
@@ -33,9 +38,16 @@ extension FeatureBerry {
             defaults: flagDefaults, namespace: "featureberry.reachedSynced")
         if !reached.codewords.contains(codeword) {
             reached.setReached(true, for: codeword)
-            NotificationCenter.default.post(name: featureReachedNotification, object: nil)
         }
-        guard forceSyncedUpdate || !synced.codewords.contains(codeword) else { return }
+
+        // Reached state is local and immediate. The API requires a tester name, so wait until
+        // the user has accepted one before sending or updating the reached record.
+        guard !identity.testerName.isEmpty else { return }
+
+        guard forceSyncedUpdate || (!handledReached.contains(codeword) && !synced.codewords.contains(codeword)) else {
+            return
+        }
+        handledReached.insert(codeword)
 
         let appShortName = client.appShortName
         Task {

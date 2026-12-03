@@ -769,7 +769,14 @@ private struct FeatureBoardView: View {
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
             userIsTesting = FeatureBerry.userIsTesting
         }
-        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.featureReachedNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.featureReachedNotification)) { notification in
+            if let codeword = notification.object as? String {
+                reachedCodewords.insert(codeword.trimmingCharacters(in: .whitespacesAndNewlines))
+            } else {
+                loadIdentityAndProgress()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.flagsDidUpdate)) { _ in
             loadIdentityAndProgress()
         }
         .sheet(isPresented: $isShowingSuggestion) {
@@ -880,6 +887,13 @@ private struct FeatureBoardView: View {
             let tested = TestedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
             try FeatureBoardProgressMigration.migrate(appShortName: appShortName, baseURL: baseURL, identity: identity)
             reachedCodewords = reached.codewords
+            reachedCodewords.formUnion(response?.features.compactMap { feature in
+                let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return !codeword.isEmpty
+                    && FeatureBerry.isLocallyReached(
+                        appShortName: appShortName, baseURL: baseURL, codeword: codeword)
+                    ? codeword : nil
+            } ?? [])
             testedCodewords = tested.codewords
             testerName = identity.testerName
         } catch {
