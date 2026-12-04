@@ -43,16 +43,18 @@ private struct TestBarberBrand: View {
     var poweredBy = false
 
     var body: some View {
-        if poweredBy {
-            PoweredByFeatureBerryView()
-                .font(.headline)
-        } else {
-            HStack(spacing: 5) {
-                Text("FeatureBerry")
+        Group {
+            if poweredBy {
+                PoweredByFeatureBerryView()
                     .font(.headline)
+            } else {
+                HStack(spacing: 5) {
+                    Text("FeatureBerry")
+                        .font(.headline)
+                }
             }
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color(UIColor.lightGray))
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
