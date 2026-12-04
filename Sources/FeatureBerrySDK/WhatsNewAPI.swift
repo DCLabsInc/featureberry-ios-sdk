@@ -42,12 +42,13 @@ struct ShowcasedReviews: Decodable, Sendable {
 
 struct WhatsNewClient: Sendable {
     let apiKey: String
-    let appShortName: String?
+    let appShortName: String
     let baseURL: URL
     var session: URLSession = .shared
 
     func releaseRequest(codeword: String? = nil) throws -> URLRequest {
-        if let codeword {
+        if let codeword,
+           !codeword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return try request(path: "/api/sdk/v1/releases/whatsnew",
                                query: URLQueryItem(name: "codeword", value: codeword))
         }
@@ -55,7 +56,8 @@ struct WhatsNewClient: Sendable {
     }
 
     func reviewsRequest() throws -> URLRequest {
-        try request(path: "/api/sdk/v1/reviews/showcased", query: nil)
+        try request(path: "/api/sdk/v1/reviews/showcased",
+                    query: URLQueryItem(name: "appShortName", value: appShortName))
     }
 
     func fetchRelease(codeword: String? = nil) async throws -> WhatsNewRelease {

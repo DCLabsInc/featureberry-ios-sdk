@@ -292,9 +292,8 @@ public struct FeatureBoardSettingsSection: View {
         } header: {
             Text(title)
         } footer: {
-            Text("Powered by FeatureBerry")
+            PoweredByFeatureBerryView()
                 .font(.footnote)
-                .foregroundStyle(Color(uiColor: .quaternaryLabel))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
@@ -552,6 +551,33 @@ public struct FeatureBerryFeatureBoardButton: View {
         self.initialTab = initialTab
     }
 
+    public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board"
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = FeatureBerry.client?.appShortName ?? ""
+        self.apiKey = key
+        self.baseURL = baseURL
+        self.title = title
+        self.initialTab = .open
+    }
+
+    public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board",
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = FeatureBerry.client?.appShortName ?? ""
+        self.apiKey = key
+        self.baseURL = baseURL
+        self.title = title
+        self.initialTab = initialTab
+    }
+
     public var body: some View {
         Button(title) { isPresented = true }
         .sheet(isPresented: $isPresented) {
@@ -570,8 +596,12 @@ public enum FeatureBerryFeatureBoard {
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL
     ) {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        present(from: presenter, appShortName: "sdk-\(key)", apiKey: key, baseURL: baseURL, initialTab: .open)
+        present(
+            from: presenter,
+            appShortName: FeatureBerry.client?.appShortName ?? "",
+            apiKey: apiKey,
+            baseURL: baseURL,
+            initialTab: .open)
     }
 
     public static func present(
@@ -580,8 +610,12 @@ public enum FeatureBerryFeatureBoard {
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         initialTab: FeatureBerryFeatureBoardInitialTab
     ) {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        present(from: presenter, appShortName: "sdk-\(key)", apiKey: key, baseURL: baseURL, initialTab: initialTab)
+        present(
+            from: presenter,
+            appShortName: FeatureBerry.client?.appShortName ?? "",
+            apiKey: apiKey,
+            baseURL: baseURL,
+            initialTab: initialTab)
     }
 
     public static func present(

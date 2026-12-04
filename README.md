@@ -299,8 +299,9 @@ host app's privacy disclosures for transmitting the vendor ID.
 
 ## Feature flags and testing mode
 
-Configure feature flags once during startup with only your SDK API key. The SDK key identifies
-the app and prefetches all feature statuses from `/api/sdk/v1/flags`, caching
+Configure feature flags once during startup with your SDK API key. The SDK sends the app version/build
+to `GET /api/sdk/v1/configuration`, resolves the app short name and optional release codeword, then
+prefetches all feature statuses from `/api/sdk/v1/flags` and caches
 them in memory. Pass your app group identifier to share the cache across launches
 and app extensions. Call `await FeatureBerry.loadFlags()` when startup must wait
 for the latest server values; a failed fetch leaves the cached map available.

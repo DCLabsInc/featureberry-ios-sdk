@@ -189,7 +189,7 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
             FeatureBerry.client = previousClient
             FeatureBerry.userIsTesting = false
         }
-        FeatureBerry.configure(apiKey: "sdk-key", appShortName: "sample")
+        FeatureBerry.configure(apiKey: "sdk-key")
         #expect(FeatureBerry.userIsTesting)
     }
 
@@ -205,6 +205,14 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(FeatureBerry.client?.apiKey == "sdk-key")
         #expect(FeatureBerry.flagClient?.configuration.apiKey == "sdk-key")
         #expect(FeatureBerry.flagClient?.configuration.appShortName == nil)
+    }
+
+    @Test func configurationResponseResolvesAppAndRelease() throws {
+        let data = Data(#"{"appShortName":"Walkies","releaseCodeword":"release-v2"}"#.utf8)
+        let configuration = try JSONDecoder().decode(
+            FeatureBerryAppConfiguration.self, from: data)
+        #expect(configuration.appShortName == "Walkies")
+        #expect(configuration.releaseCodeword == "release-v2")
     }
 
     @Test func loadFlagsWaitsForServerAndPersistsTheMap() async throws {

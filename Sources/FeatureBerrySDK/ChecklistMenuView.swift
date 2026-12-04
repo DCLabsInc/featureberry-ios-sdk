@@ -43,13 +43,15 @@ private struct TestBarberBrand: View {
     var poweredBy = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            if poweredBy {
-                Text("Powered by ")
+        if poweredBy {
+            PoweredByFeatureBerryView()
+                .font(.headline)
+        } else {
+            HStack(spacing: 5) {
+                Text("FeatureBerry")
+                    .font(.headline)
             }
-            Text("FeatureBerry")
         }
-        .font(.headline)
         .foregroundStyle(Color(uiColor: .tertiaryLabel))
         .fixedSize()
         .accessibilityElement(children: .combine)
