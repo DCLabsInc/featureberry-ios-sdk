@@ -46,9 +46,13 @@ struct WhatsNewClient: Sendable {
     let baseURL: URL
     var session: URLSession = .shared
 
-    func releaseRequest(codeword: String) throws -> URLRequest {
-        try request(path: "/api/sdk/v1/releases/whatsnew",
-                    query: URLQueryItem(name: "codeword", value: codeword))
+    func releaseRequest(codeword: String? = nil) throws -> URLRequest {
+        if let codeword,
+           !codeword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return try request(path: "/api/sdk/v1/releases/whatsnew",
+                               query: URLQueryItem(name: "codeword", value: codeword))
+        }
+        return try request(path: "/api/sdk/v1/releases/whatsnew", query: nil)
     }
 
     func reviewsRequest() throws -> URLRequest {
@@ -56,7 +60,7 @@ struct WhatsNewClient: Sendable {
                     query: URLQueryItem(name: "appShortName", value: appShortName))
     }
 
-    func fetchRelease(codeword: String) async throws -> WhatsNewRelease {
+    func fetchRelease(codeword: String? = nil) async throws -> WhatsNewRelease {
         try await fetch(WhatsNewRelease.self, request: releaseRequest(codeword: codeword))
     }
 
@@ -64,12 +68,12 @@ struct WhatsNewClient: Sendable {
         try await fetch(ShowcasedReviews.self, request: reviewsRequest()).reviews
     }
 
-    private func request(path: String, query: URLQueryItem) throws -> URLRequest {
+    private func request(path: String, query: URLQueryItem?) throws -> URLRequest {
         guard baseURL.scheme?.lowercased() == "https",
               var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         else { throw FeatureBerryError.invalidURL }
         components.path = path
-        components.queryItems = [query]
+        components.queryItems = query.map { [$0] }
         guard let url = components.url else { throw FeatureBerryError.invalidURL }
         var request = URLRequest(url: url)
         request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
