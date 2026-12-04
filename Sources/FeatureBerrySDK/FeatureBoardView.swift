@@ -525,6 +525,33 @@ public struct FeatureBerryFeatureBoardButton: View {
         self.initialTab = initialTab
     }
 
+    public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board"
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = FeatureBerry.client?.appShortName ?? ""
+        self.apiKey = key
+        self.baseURL = baseURL
+        self.title = title
+        self.initialTab = .open
+    }
+
+    public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board",
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = FeatureBerry.client?.appShortName ?? ""
+        self.apiKey = key
+        self.baseURL = baseURL
+        self.title = title
+        self.initialTab = initialTab
+    }
+
     public var body: some View {
         Button(title) { isPresented = true }
         .sheet(isPresented: $isPresented) {
@@ -538,6 +565,33 @@ public struct FeatureBerryFeatureBoardButton: View {
 /// Presents the Feature Board from a UIKit view controller, such as a list selection handler.
 @MainActor
 public enum FeatureBerryFeatureBoard {
+    public static func present(
+        from presenter: UIViewController,
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL
+    ) {
+        present(
+            from: presenter,
+            appShortName: FeatureBerry.client?.appShortName ?? "",
+            apiKey: apiKey,
+            baseURL: baseURL,
+            initialTab: .open)
+    }
+
+    public static func present(
+        from presenter: UIViewController,
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        present(
+            from: presenter,
+            appShortName: FeatureBerry.client?.appShortName ?? "",
+            apiKey: apiKey,
+            baseURL: baseURL,
+            initialTab: initialTab)
+    }
+
     public static func present(
         from presenter: UIViewController,
         appShortName: String,

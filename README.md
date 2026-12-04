@@ -51,7 +51,7 @@ struct SettingsView: View {
         List {
             Section("Feature Requests") {
                 if let apiKey = FeatureBerryAppConfiguration.apiKey() {
-                    FeatureBerryFeatureBoardButton(appShortName: "YOUR_APP_SHORT_NAME", apiKey: apiKey)
+                    FeatureBerryFeatureBoardButton(apiKey: apiKey)
                     FeatureBerryTestingSettings {
                         FeatureBerry.userIsTesting = true
                     }
@@ -126,7 +126,7 @@ For UIKit apps, present it from a view controller (for example, in a table
 selection handler):
 
 ```swift
-FeatureBerryFeatureBoard.present(from: self, appShortName: "YOUR_APP_SHORT_NAME", apiKey: apiKey)
+FeatureBerryFeatureBoard.present(from: self, apiKey: apiKey)
 ```
 
 Both entry points accept `initialTab: .testing` to show the Experimental features list
@@ -134,7 +134,7 @@ instead of the default Feature requests list, for example:
 
 ```swift
 FeatureBerryFeatureBoardButton(
-    appShortName: "YOUR_APP_SHORT_NAME", apiKey: apiKey, initialTab: .testing)
+    apiKey: apiKey, initialTab: .testing)
 ```
 
 Here `self` is a `UIViewController`, and `apiKey` is your public SDK API key.
@@ -302,8 +302,9 @@ host app's privacy disclosures for transmitting the vendor ID.
 
 ## Feature flags and testing mode
 
-Configure feature flags once during startup with your SDK API key and the app's FeatureBerry short
-name. The SDK prefetches all feature statuses from `/api/sdk/v1/flags` and caches
+Configure feature flags once during startup with your SDK API key. The SDK sends the app version/build
+to `GET /api/sdk/v1/configuration`, resolves the app short name and optional release codeword, then
+prefetches all feature statuses from `/api/sdk/v1/flags` and caches
 them in memory. Pass your app group identifier to share the cache across launches
 and app extensions. Call `await FeatureBerry.loadFlags()` when startup must wait
 for the latest server values; a failed fetch leaves the cached map available.
@@ -324,7 +325,6 @@ struct MyApp: App {
         }
         FeatureBerry.configure(
             apiKey: apiKey,
-            appShortName: "YOUR_APP_SHORT_NAME",
             appGroupID: "group.com.yourcompany.yourapp")
     }
 
@@ -350,7 +350,6 @@ func application(
     }
     FeatureBerry.configure(
         apiKey: apiKey,
-        appShortName: "YOUR_APP_SHORT_NAME",
         appGroupID: "group.com.yourcompany.yourapp")
     return true
 }

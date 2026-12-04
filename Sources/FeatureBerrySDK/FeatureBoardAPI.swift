@@ -561,10 +561,11 @@ struct FeatureBoardClient: Sendable {
             throw FeatureBerryError.invalidURL
         }
         components.path = Self.featuresPath
-        components.queryItems = [
-            URLQueryItem(name: "appShortName", value: configuration.appShortName),
-            URLQueryItem(name: "apiKey", value: configuration.apiKey)
-        ]
+        var queryItems = [URLQueryItem(name: "apiKey", value: configuration.apiKey)]
+        if !configuration.appShortName.isEmpty {
+            queryItems.append(URLQueryItem(name: "appShortName", value: configuration.appShortName))
+        }
+        components.queryItems = queryItems
         guard let url = components.url else { throw FeatureBerryError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
