@@ -210,7 +210,7 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
     @Test func configurationResponseResolvesAppAndRelease() throws {
         let data = Data(#"{"appShortName":"Walkies","releaseCodeword":"release-v2"}"#.utf8)
         let configuration = try JSONDecoder().decode(
-            FeatureBerryAppConfiguration.self, from: data)
+            FeatureBerryRemoteAppConfiguration.self, from: data)
         #expect(configuration.appShortName == "Walkies")
         #expect(configuration.releaseCodeword == "release-v2")
     }

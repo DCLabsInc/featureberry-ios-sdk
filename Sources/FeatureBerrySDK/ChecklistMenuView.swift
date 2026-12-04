@@ -52,7 +52,7 @@ private struct TestBarberBrand: View {
                     .font(.headline)
             }
         }
-        .foregroundStyle(Color(uiColor: .tertiaryLabel))
+        .foregroundStyle(Color(UIColor.tertiaryLabel))
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
