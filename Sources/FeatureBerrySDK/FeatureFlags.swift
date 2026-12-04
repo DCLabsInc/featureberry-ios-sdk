@@ -124,7 +124,7 @@ struct FeatureBerryFeatureClient: Sendable {
         return try makeRequest(path: "/api/sdk/app/features", query: query)
     }
 
-    func fetchConfiguration() async throws -> FeatureBerryAppConfiguration {
+    func fetchConfiguration() async throws -> FeatureBerryRemoteAppConfiguration {
         let infoDictionary = Bundle.main.infoDictionary
         let version = (infoDictionary?["CFBundleShortVersionString"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,7 +136,7 @@ struct FeatureBerryFeatureClient: Sendable {
         if let build, !build.isEmpty { request.setValue(build, forHTTPHeaderField: "X-App-Build") }
         let (data, response) = try await session.data(for: request)
         try Self.validate(response: response, data: data)
-        return try JSONDecoder().decode(FeatureBerryAppConfiguration.self, from: data)
+        return try JSONDecoder().decode(FeatureBerryRemoteAppConfiguration.self, from: data)
     }
 
     func fetchHorizon(codeword: String) async throws -> FeatureBerryHorizon {
@@ -210,7 +210,7 @@ struct FeatureBerryFeatureClient: Sendable {
     }
 }
 
-struct FeatureBerryAppConfiguration: Decodable, Sendable {
+struct FeatureBerryRemoteAppConfiguration: Decodable, Sendable {
     let appShortName: String
     let releaseCodeword: String?
 }
@@ -254,7 +254,7 @@ public enum FeatureBerry {
     static var flags: [String: FeatureBerryHorizon] = [:]
     static var isPresentingWhatsNew = false
     static var locallyReachedCodewords: Set<String> = []
-    private static var appConfigurationTask: Task<FeatureBerryAppConfiguration, Error>?
+    private static var appConfigurationTask: Task<FeatureBerryRemoteAppConfiguration, Error>?
     static var resolvedReleaseCodeword: String?
 
     static func isLocallyReached(appShortName: String, baseURL: URL, codeword: String) -> Bool {
