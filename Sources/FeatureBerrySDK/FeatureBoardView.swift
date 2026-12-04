@@ -511,6 +511,33 @@ public struct FeatureBerryFeatureBoardButton: View {
     }
 
     public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board"
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = "sdk-\(key)"
+        self.apiKey = key
+        self.baseURL = baseURL
+        self.title = title
+        self.initialTab = .open
+    }
+
+    public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board",
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = "sdk-\(key)"
+        self.apiKey = key
+        self.baseURL = baseURL
+        self.title = title
+        self.initialTab = initialTab
+    }
+
+    public init(
         appShortName: String,
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,

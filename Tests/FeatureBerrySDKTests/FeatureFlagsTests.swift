@@ -193,6 +193,20 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(FeatureBerry.userIsTesting)
     }
 
+    @Test func configuringWithApiKeyOnlyUsesSdkKeyConfiguration() {
+        let previousClient = FeatureBerry.client
+        let previousFlagClient = FeatureBerry.flagClient
+        defer {
+            FeatureBerry.client = previousClient
+            FeatureBerry.flagClient = previousFlagClient
+        }
+
+        FeatureBerry.configure(apiKey: "sdk-key")
+        #expect(FeatureBerry.client?.apiKey == "sdk-key")
+        #expect(FeatureBerry.flagClient?.configuration.apiKey == "sdk-key")
+        #expect(FeatureBerry.flagClient?.configuration.appShortName == nil)
+    }
+
     @Test func configurationResponseResolvesAppAndRelease() throws {
         let data = Data(#"{"appShortName":"Walkies","releaseCodeword":"release-v2"}"#.utf8)
         let configuration = try JSONDecoder().decode(

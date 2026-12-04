@@ -101,7 +101,6 @@ public struct FeatureBerryTestResult: Encodable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(appShortName, forKey: .appShortName)
         try container.encode(codeword, forKey: .codeword)
         try container.encode(vendorId, forKey: .vendorId)
         try container.encode(testerName, forKey: .testerName)

@@ -2,7 +2,6 @@ import Foundation
 
 /// Body of `POST /api/sdk/v1/tests/reached`.
 struct FeatureBerryReachedRequest: Encodable, Sendable {
-    let appShortName: String
     let codeword: String
     let vendorId: String
     let testerName: String?
@@ -49,13 +48,12 @@ extension FeatureBerry {
         }
         handledReached.insert(codeword)
 
-        let appShortName = client.appShortName
         Task {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime]
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             let body = FeatureBerryReachedRequest(
-                appShortName: appShortName, codeword: codeword, vendorId: identity.vendorId,
+                codeword: codeword, vendorId: identity.vendorId,
                 testerName: identity.testerName.isEmpty ? nil : identity.testerName,
                 reachedAt: formatter.string(from: Date()))
             do {

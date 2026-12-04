@@ -66,7 +66,7 @@ For a complete native SwiftUI settings section, configure `FeatureBerry` at
 startup as shown below, then add this single line inside a `Form` or `List`:
 
 ```swift
-FeatureBoardSettingsSection(title: "Feedback", releaseCodeword: "YOUR_RELEASE_CODEWORD")
+FeatureBoardSettingsSection(title: "Feedback")
 ```
 
 The title defaults to `"XXX"`. The section opens the Open and Testing board
@@ -77,10 +77,8 @@ Count-loading errors are shown in the section and available through
 `FeatureBoardSDK.shared.errorMessage`. The testing row follows the persisted
 `FeatureBerry.userIsTesting` setting. `FeatureBoardSDK.shared.isTestMode` reads
 and updates the same setting. **New in v[version]** opens the same What's New
-release and reviews flow as `CheckWhatsNew`. Pass the current release codeword as
-shown, or omit it if `CheckWhatsNew(releaseCodeword:)` is called after configuration
-on each app launch. An explicit codeword takes precedence. If neither is available,
-the row shows an error instead of loading an unrelated release. The version comes
+release and reviews flow as `CheckWhatsNew()`. The SDK key identifies the app and
+published release. The version comes
 from `CFBundleShortVersionString`; if missing, the row says **What's New**.
 
 By default each row opens its page in a sheet. If your settings screen is inside a
@@ -211,7 +209,6 @@ Headers: `X-Api-Key`, `Content-Type: application/json`. Body:
 
 ```json
 {
-  "appShortName": "Walkies",
   "codeword": "timber-bamboo",
   "vendorId": "12345678-1234-1234-1234-123456789012",
   "testerName": "HappyBunny9012",
@@ -247,16 +244,16 @@ takes `vendorId` and `testerName` instead of `email`; update existing call sites
 
 | Method and path | Request and required response |
 | --- | --- |
-| `GET /api/sdk/roadmap/features?appShortName=...&apiKey=...` | The interactive board and settings counts send `X-FeatureBerry-Vendor-Id` and `X-FeatureBerry-Tester-Name`. Each feature may include `unreadAdminCommentCount` and `attachments`. Count-only callers that do not send an identity must return zero for identity-specific unread counts. |
-| `POST /api/sdk/v1/feature-votes` | `{ "appShortName": "...", "codeword": "..." }`; send `X-FeatureBerry-Vendor-Id` and optional `X-FeatureBerry-Tester-Name`; return 2xx. |
-| `POST /api/sdk/v1/submissions/features` | `{ "appShortName": "...", "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers; return 2xx. |
-| `POST /api/sdk/v1/submissions/bugs` | `{ "appShortName": "...", "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers. Return `{ "id": 42 }` (or `{ "bugId": 42 }` / `{ "featureId": 42 }`) when the SDK should attach a video. |
+| `GET /api/sdk/roadmap/features?apiKey=...` | The interactive board and settings counts send `X-FeatureBerry-Vendor-Id` and `X-FeatureBerry-Tester-Name`. Each feature may include `unreadAdminCommentCount` and `attachments`. Count-only callers that do not send an identity must return zero for identity-specific unread counts. |
+| `POST /api/sdk/v1/feature-votes` | `{ "codeword": "..." }`; send `X-FeatureBerry-Vendor-Id` and optional `X-FeatureBerry-Tester-Name`; return 2xx. |
+| `POST /api/sdk/v1/submissions/features` | `{ "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers; return 2xx. |
+| `POST /api/sdk/v1/submissions/bugs` | `{ "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers. Return `{ "id": 42 }` (or `{ "bugId": 42 }` / `{ "featureId": 42 }`) when the SDK should attach a video. |
 | `POST /api/sdk/v1/bugs/{id}/video` | Multipart form data with a `video` field containing the MP4 recording. Send `X-Api-Key`, the vendor identity headers, and return 2xx. |
-| `POST /api/sdk/v1/tests/results` | `{ "appShortName": "...", "codeword": "...", "vendorId": "...", "testerName": "...", "outcome": "pass", "feedback": "..." }`; outcome is optional and must be `pass` or `fail`; feedback is required for fail. Return `{ "testRecordId": 123 }`. |
-| `GET /api/sdk/v1/bugs?appShortName=...` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1, "attachments": [] }] }`, including any available roadmap detail fields. Filter by app and vendor ID. |
-| `GET /api/sdk/v1/features/{id}/comments?appShortName=...` | With identity headers, return `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }` in chronological order. |
-| `POST /api/sdk/v1/features/{id}/comments` | With identity headers, accept `{ "appShortName": "...", "body": "..." }`; return 2xx. |
-| `POST /api/sdk/v1/features/{id}/comments/read` | With identity headers, accept `{ "appShortName": "...", "lastAdminCommentId": 8 }`; persist a read marker for the app and vendor ID without marking later comments read. |
+| `POST /api/sdk/v1/tests/results` | `{ "codeword": "...", "vendorId": "...", "testerName": "...", "outcome": "pass", "feedback": "..." }`; outcome is optional and must be `pass` or `fail`; feedback is required for fail. Return `{ "testRecordId": 123 }`. |
+| `GET /api/sdk/v1/bugs` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1, "attachments": [] }] }`, including any available roadmap detail fields. Filter by app and vendor ID. |
+| `GET /api/sdk/v1/features/{id}/comments` | With identity headers, return `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }` in chronological order. |
+| `POST /api/sdk/v1/features/{id}/comments` | With identity headers, accept `{ "body": "..." }`; return 2xx. |
+| `POST /api/sdk/v1/features/{id}/comments/read` | With identity headers, accept `{ "lastAdminCommentId": 8 }`; persist a read marker for the app and vendor ID without marking later comments read. |
 
 Bug and comment requests carry the full ID in `X-FeatureBerry-Vendor-Id` and
 the current alias in `X-FeatureBerry-Tester-Name`. Treat the alias as display
@@ -461,7 +458,7 @@ feature list.
 
 ### What's New
 
-After configuring feature flags, call `FeatureBerry.CheckWhatsNew(releaseCodeword:)`
+After configuring feature flags, call `FeatureBerry.CheckWhatsNew()`
 on the main actor. The SDK fetches the published release and presents its shipped
 and testing features, including a testing-mode toggle. Continue opens showcased
 reviews and offers an App Store review request; Apple decides whether to show the
@@ -473,7 +470,7 @@ review prompt. No test session or screen recording starts automatically.
 override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
 
-    FeatureBerry.CheckWhatsNew(releaseCodeword: "YOUR_RELEASE_CODEWORD")
+    FeatureBerry.CheckWhatsNew()
 }
 ```
 
@@ -484,14 +481,14 @@ struct WhatsNewHost: View {
     var body: some View {
         Text("Welcome")
             .onAppear {
-                FeatureBerry.CheckWhatsNew(releaseCodeword: "YOUR_RELEASE_CODEWORD")
+                FeatureBerry.CheckWhatsNew()
             }
     }
 }
 ```
 
 Set `ShowWhatsNewAlways` to the integer `1` in the host app's Info.plist to show
-the What's New sheet every time `CheckWhatsNew(releaseCodeword:)` is called,
+the What's New sheet every time `CheckWhatsNew()` is called,
 regardless of the app bundle version.
 
 The first call and changes to either `CFBundleShortVersionString` or
@@ -505,7 +502,7 @@ window and no other modal; it waits briefly for the UI to become ready.
 The endpoints `/api/sdk/v1/releases/whatsnew` and `/api/sdk/v1/reviews/showcased`
 must accept the app's non-admin SDK key. Never embed an owner/admin key.
 For a custom UI, the previous data-only check is now called
-`try await FeatureBerry.fetchWhatsNewData(releaseCodeword:)`; it retains its
+`try await FeatureBerry.fetchWhatsNewData()`; it retains its
 original feature-list and horizon behavior and has separate version tracking.
 Existing `try await FeatureBerry.CheckWhatsNew(...)` integrations should migrate
 to that method or remove their custom presentation and use the one-call flow.

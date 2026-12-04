@@ -509,6 +509,12 @@ public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
         self.description = description
     }
 
+    public init(title: String, description: String? = nil) {
+        self.appShortName = ""
+        self.title = title
+        self.description = description
+    }
+
     private enum CodingKeys: String, CodingKey {
         case appShortName
         case title
@@ -517,7 +523,6 @@ public struct FeatureBerryFeatureSuggestion: Encodable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(appShortName, forKey: .appShortName)
         try container.encode(title, forKey: .title)
         try container.encodeIfPresent(description, forKey: .description)
     }
@@ -528,9 +533,9 @@ struct FeatureBoardConfiguration: Sendable, Equatable {
     let apiKey: String
     let baseURL: URL
 
-    init(appShortName: String, apiKey: String, baseURL: URL) {
-        self.appShortName = appShortName
+    init(appShortName: String? = nil, apiKey: String, baseURL: URL) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = appShortName ?? "sdk-\(self.apiKey)"
         self.baseURL = baseURL
     }
 }
@@ -592,8 +597,7 @@ struct FeatureBoardClient: Sendable {
         }
         return try makeV1PostRequest(
             path: Self.votesPath,
-            body: JSONEncoder().encode(Vote(
-                appShortName: configuration.appShortName, codeword: codeword)),
+            body: JSONEncoder().encode(Vote(codeword: codeword)),
             identity: identity)
     }
 
@@ -665,7 +669,6 @@ struct FeatureBoardClient: Sendable {
     }
 
     private struct Vote: Encodable {
-        let appShortName: String
         let codeword: String
     }
 
