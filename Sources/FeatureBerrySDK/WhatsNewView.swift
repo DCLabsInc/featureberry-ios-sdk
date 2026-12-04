@@ -249,7 +249,7 @@ private struct WhatsNewView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.pink)
                         .frame(maxWidth: .infinity)
-                    Text("Powered by FeatureBerry")
+                    PoweredByFeatureBerryView()
                         .font(.footnote)
                         .foregroundStyle(Color(uiColor: .quaternaryLabel))
                         .frame(maxWidth: .infinity, alignment: .leading)
