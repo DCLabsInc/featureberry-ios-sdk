@@ -10,19 +10,12 @@ private let whatsNewLogger = Logger(subsystem: "com.featureberry.sdk", category:
 public extension FeatureBerry {
     /// Checks the current app version and presents the SDK's What's New flow when needed.
     /// Configure feature flags first and call again when the app is ready if presentation fails.
-    static func CheckWhatsNew(releaseCodeword: String) {
+    static func CheckWhatsNew() {
         guard !isPresentingWhatsNew else { return }
         guard let configured = client else {
             whatsNewLogger.error("Cannot check What's New: FeatureBerry is not configured.")
             return
         }
-        let codeword = releaseCodeword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !codeword.isEmpty else {
-            whatsNewLogger.error("Cannot check What's New: the release codeword is empty.")
-            return
-        }
-        FeatureBoardSDK.shared.registerReleaseCodeword(codeword, configuration: FeatureBoardConfiguration(
-            appShortName: configured.appShortName, apiKey: configured.apiKey, baseURL: configured.baseURL))
         let infoDictionary = Bundle.main.infoDictionary
         let alwaysShow = shouldAlwaysShowWhatsNew(from: infoDictionary)
         guard let version = whatsNewVersion(from: infoDictionary) ?? (alwaysShow ? "always" : nil) else {
@@ -40,7 +33,7 @@ public extension FeatureBerry {
         Task { @MainActor in
             defer { isPresentingWhatsNew = false }
             do {
-                let release = try await api.fetchRelease(codeword: codeword)
+                let release = try await api.fetchRelease()
                 guard !release.visibleFeatures.isEmpty else {
                     UserDefaults.standard.set(version, forKey: whatsNewPresentationKey)
                     return
@@ -68,6 +61,62 @@ public extension FeatureBerry {
                 whatsNewLogger.error("What's New did not appear; call again when presentation is available.")
             } catch {
                 whatsNewLogger.error("What's New check failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+
+        @available(*, deprecated, message: "Use CheckWhatsNew() instead.")
+        static func CheckWhatsNew(releaseCodeword: String) {
+            guard !releaseCodeword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                whatsNewLogger.error("Cannot check What's New: the release codeword is empty.")
+                return
+            }
+            guard let configured = client else {
+                whatsNewLogger.error("Cannot check What's New: FeatureBerry is not configured.")
+                return
+            }
+            let codeword = releaseCodeword.trimmingCharacters(in: .whitespacesAndNewlines)
+            FeatureBoardSDK.shared.registerReleaseCodeword(codeword, configuration: FeatureBoardConfiguration(
+                appShortName: configured.appShortName, apiKey: configured.apiKey, baseURL: configured.baseURL))
+            guard !isPresentingWhatsNew else { return }
+            let infoDictionary = Bundle.main.infoDictionary
+            let alwaysShow = shouldAlwaysShowWhatsNew(from: infoDictionary)
+            guard let version = whatsNewVersion(from: infoDictionary) ?? (alwaysShow ? "always" : nil) else {
+                whatsNewLogger.error("Cannot check What's New: the app bundle has no version.")
+                return
+            }
+            guard shouldCheckWhatsNew(
+                currentVersion: version,
+                lastVersion: UserDefaults.standard.string(forKey: whatsNewPresentationKey),
+                alwaysShow: alwaysShow
+            ) else { return }
+            isPresentingWhatsNew = true
+            let api = WhatsNewClient(
+                apiKey: configured.apiKey, appShortName: configured.appShortName, baseURL: configured.baseURL)
+            Task { @MainActor in
+                defer { isPresentingWhatsNew = false }
+                do {
+                    let release = try await api.fetchRelease(codeword: codeword)
+                    guard !release.visibleFeatures.isEmpty else {
+                        UserDefaults.standard.set(version, forKey: whatsNewPresentationKey)
+                        return
+                    }
+                    guard let presenter = await whatsNewPresenter() else {
+                        whatsNewLogger.error("Cannot present What's New: no unambiguous active presenter is ready.")
+                        return
+                    }
+                    let controller = UIHostingController(rootView: WhatsNewView(
+                        release: release, client: api,
+                        showReviewsCloseButton: true,
+                        onPresented: { UserDefaults.standard.set(version, forKey: whatsNewPresentationKey) }))
+                    controller.modalPresentationStyle = .pageSheet
+                    if let sheet = controller.sheetPresentationController {
+                        sheet.detents = [.large()]
+                        sheet.prefersGrabberVisible = true
+                    }
+                    presenter.present(controller, animated: true)
+                } catch {
+                    whatsNewLogger.error("What's New check failed: \(error.localizedDescription, privacy: .public)")
+                }
             }
         }
     }
@@ -142,17 +191,12 @@ struct WhatsNewSettingsView: View {
     }
 
     private func loadRelease() async {
-        guard let codeword = releaseCodeword?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !codeword.isEmpty else {
-            error = "No release codeword is configured for What's New."
-            isLoading = false
-            return
-        }
         isLoading = true
         error = nil
         defer { isLoading = false }
         do {
-            let result = try await client.fetchRelease(codeword: codeword)
+            let codeword = releaseCodeword?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let result = try await client.fetchRelease(codeword: codeword?.isEmpty == false ? codeword : nil)
             guard !Task.isCancelled else { return }
             release = result
         } catch {

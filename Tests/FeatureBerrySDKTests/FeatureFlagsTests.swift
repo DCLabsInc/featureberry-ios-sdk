@@ -193,6 +193,20 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(FeatureBerry.userIsTesting)
     }
 
+    @Test func configuringWithApiKeyOnlyUsesSdkKeyConfiguration() {
+        let previousClient = FeatureBerry.client
+        let previousFlagClient = FeatureBerry.flagClient
+        defer {
+            FeatureBerry.client = previousClient
+            FeatureBerry.flagClient = previousFlagClient
+        }
+
+        FeatureBerry.configure(apiKey: "sdk-key")
+        #expect(FeatureBerry.client?.apiKey == "sdk-key")
+        #expect(FeatureBerry.flagClient?.configuration.apiKey == "sdk-key")
+        #expect(FeatureBerry.flagClient?.configuration.appShortName == nil)
+    }
+
     @Test func loadFlagsWaitsForServerAndPersistsTheMap() async throws {
         let suiteName = "FeatureBerrySDKTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))

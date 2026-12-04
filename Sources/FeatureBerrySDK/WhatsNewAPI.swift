@@ -42,21 +42,23 @@ struct ShowcasedReviews: Decodable, Sendable {
 
 struct WhatsNewClient: Sendable {
     let apiKey: String
-    let appShortName: String
+    let appShortName: String?
     let baseURL: URL
     var session: URLSession = .shared
 
-    func releaseRequest(codeword: String) throws -> URLRequest {
-        try request(path: "/api/sdk/v1/releases/whatsnew",
-                    query: URLQueryItem(name: "codeword", value: codeword))
+    func releaseRequest(codeword: String? = nil) throws -> URLRequest {
+        if let codeword {
+            return try request(path: "/api/sdk/v1/releases/whatsnew",
+                               query: URLQueryItem(name: "codeword", value: codeword))
+        }
+        return try request(path: "/api/sdk/v1/releases/whatsnew", query: nil)
     }
 
     func reviewsRequest() throws -> URLRequest {
-        try request(path: "/api/sdk/v1/reviews/showcased",
-                    query: URLQueryItem(name: "appShortName", value: appShortName))
+        try request(path: "/api/sdk/v1/reviews/showcased", query: nil)
     }
 
-    func fetchRelease(codeword: String) async throws -> WhatsNewRelease {
+    func fetchRelease(codeword: String? = nil) async throws -> WhatsNewRelease {
         try await fetch(WhatsNewRelease.self, request: releaseRequest(codeword: codeword))
     }
 
@@ -64,12 +66,12 @@ struct WhatsNewClient: Sendable {
         try await fetch(ShowcasedReviews.self, request: reviewsRequest()).reviews
     }
 
-    private func request(path: String, query: URLQueryItem) throws -> URLRequest {
+    private func request(path: String, query: URLQueryItem?) throws -> URLRequest {
         guard baseURL.scheme?.lowercased() == "https",
               var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         else { throw FeatureBerryError.invalidURL }
         components.path = path
-        components.queryItems = [query]
+        components.queryItems = query.map { [$0] }
         guard let url = components.url else { throw FeatureBerryError.invalidURL }
         var request = URLRequest(url: url)
         request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")

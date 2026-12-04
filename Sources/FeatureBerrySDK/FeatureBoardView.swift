@@ -512,6 +512,33 @@ public struct FeatureBerryFeatureBoardButton: View {
     }
 
     public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board"
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = "sdk-\(key)"
+        self.apiKey = key
+        self.baseURL = baseURL
+        self.title = title
+        self.initialTab = .open
+    }
+
+    public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board",
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.appShortName = "sdk-\(key)"
+        self.apiKey = key
+        self.baseURL = baseURL
+        self.title = title
+        self.initialTab = initialTab
+    }
+
+    public init(
         appShortName: String,
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
@@ -538,6 +565,25 @@ public struct FeatureBerryFeatureBoardButton: View {
 /// Presents the Feature Board from a UIKit view controller, such as a list selection handler.
 @MainActor
 public enum FeatureBerryFeatureBoard {
+    public static func present(
+        from presenter: UIViewController,
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        present(from: presenter, appShortName: "sdk-\(key)", apiKey: key, baseURL: baseURL, initialTab: .open)
+    }
+
+    public static func present(
+        from presenter: UIViewController,
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        present(from: presenter, appShortName: "sdk-\(key)", apiKey: key, baseURL: baseURL, initialTab: initialTab)
+    }
+
     public static func present(
         from presenter: UIViewController,
         appShortName: String,
