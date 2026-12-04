@@ -251,7 +251,6 @@ private struct WhatsNewView: View {
                         .frame(maxWidth: .infinity)
                     PoweredByFeatureBerryView()
                         .font(.footnote)
-                        .foregroundStyle(Color(uiColor: .quaternaryLabel))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding()
