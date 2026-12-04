@@ -3,13 +3,17 @@ import SwiftUI
 @MainActor
 struct PoweredByFeatureBerryView: View {
     var body: some View {
-        HStack(spacing: 5) {
-            Text("Powered by")
+        HStack(spacing: 6) {
+            Text("Powered by ")
+                .foregroundStyle(.secondary)
             Image("featureberry-logo", bundle: .module)
                 .resizable()
+                .renderingMode(.template)
                 .scaledToFit()
-                .frame(width: 18, height: 18)
+                .frame(height: 16)
+                .foregroundStyle(.secondary)
             Text("FeatureBerry")
+                .foregroundStyle(.secondary)
         }
     }
 }
