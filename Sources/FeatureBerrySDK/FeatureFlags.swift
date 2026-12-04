@@ -471,23 +471,6 @@ public enum FeatureBerry {
         return values
     }
 
-    /// Fetches shipped and testing features once for each host-app bundle version.
-    /// Returns `nil` when this version has already been checked.
-    public static func fetchWhatsNewData() async throws -> FeatureBerryWhatsNew? {
-        guard let version = whatsNewVersion(from: Bundle.main.infoDictionary),
-              shouldCheckWhatsNew(currentVersion: version, lastVersion: UserDefaults.standard.string(
-                forKey: whatsNewDefaultsKey)),
-              !isFetchingWhatsNewData
-        else { return nil }
-        guard let client else { throw FeatureBerryError.featureFlagsNotConfigured }
-
-        isFetchingWhatsNewData = true
-        defer { isFetchingWhatsNewData = false }
-        let result = try await client.fetchWhatsNew()
-        UserDefaults.standard.set(version, forKey: whatsNewDefaultsKey)
-        return result
-    }
-
     @available(*, deprecated, message: "Use fetchWhatsNewData() instead.")
     public static func fetchWhatsNewData(releaseCodeword: String) async throws -> FeatureBerryWhatsNew? {
         guard let version = whatsNewVersion(from: Bundle.main.infoDictionary),
