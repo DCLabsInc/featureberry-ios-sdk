@@ -33,7 +33,7 @@ enum FeatureBerryNamePrompt {
                 return
             }
             let alert = UIAlertController(
-                title: "You user name",
+                title: "Your user name",
                 message: "\(name)\n\nThis name is shown with your votes, bug reports, suggestions and feedback. "
                     + "You can't change it after you continue.",
                 preferredStyle: .alert)
