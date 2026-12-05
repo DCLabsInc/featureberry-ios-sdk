@@ -107,11 +107,7 @@ private final class BoardObservationCounter: @unchecked Sendable {
         if let version = FeatureBerry.whatsNewVersion(from: Bundle.main.infoDictionary) {
             defaults.set(version, forKey: presentationKey)
         }
-        FeatureBerry.CheckWhatsNew(releaseCodeword: " release-v2 ")
-        #expect(sdk.registeredReleaseCodeword(for: configuration) == "release-v2")
-        let differentApp = FeatureBoardConfiguration(
-            apiKey: "another-key", baseURL: configuration.baseURL)
-        #expect(sdk.registeredReleaseCodeword(for: differentApp) == nil)
+        FeatureBerry.CheckWhatsNew()
         sdk.dismissDestination()
         #expect(sdk.destination == nil)
         sdk.openUpdates()

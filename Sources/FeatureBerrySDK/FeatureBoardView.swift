@@ -40,8 +40,6 @@ public final class FeatureBoardSDK {
     @ObservationIgnored private var testingObserver: AnyCancellable?
     @ObservationIgnored private var requestGeneration = 0
     @ObservationIgnored private var countsConfiguration: FeatureBoardConfiguration?
-    @ObservationIgnored private var releaseConfiguration: FeatureBoardConfiguration?
-    @ObservationIgnored private var releaseCodeword: String?
 
     private init() {
         testingObserver = NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)
@@ -56,15 +54,6 @@ public final class FeatureBoardSDK {
     public func openFeatureRequests() { open(.featureRequests) }
     public func openTestFeatures() { open(.testFeatures) }
     public func openUpdates() { open(.updates) }
-    func registerReleaseCodeword(_ codeword: String, configuration: FeatureBoardConfiguration) {
-        releaseCodeword = codeword
-        releaseConfiguration = configuration
-    }
-
-    func registeredReleaseCodeword(for configuration: FeatureBoardConfiguration) -> String? {
-        releaseConfiguration == configuration ? releaseCodeword : nil
-    }
-
     func dismissDestination() {
         destination = nil
     }
@@ -238,23 +227,20 @@ public enum FeatureBoardPresentation: Sendable {
 @MainActor
 public struct FeatureBoardSettingsSection: View {
     private let title: String
-    private let releaseCodeword: String?
     private let presentation: FeatureBoardPresentation
     @State private var sdk = FeatureBoardSDK.shared
 
     public init(title: String = "XXX", presentation: FeatureBoardPresentation = .sheet) {
         self.title = title
-        self.releaseCodeword = nil
         self.presentation = presentation
     }
 
+    @available(*, deprecated, message: "What's New uses CFBundleShortVersionString; omit releaseCodeword.")
     public init(
         title: String = "XXX", releaseCodeword: String,
         presentation: FeatureBoardPresentation = .sheet
     ) {
-        self.title = title
-        self.releaseCodeword = releaseCodeword
-        self.presentation = presentation
+        self.init(title: title, presentation: presentation)
     }
 
     public var body: some View {
@@ -337,9 +323,7 @@ public struct FeatureBoardSettingsSection: View {
             case .reportBug:
                 FeatureBoardBugReportsView(configuration: configuration)
             case .updates:
-                WhatsNewSettingsView(
-                    configuration: configuration,
-                    releaseCodeword: releaseCodeword ?? sdk.registeredReleaseCodeword(for: configuration))
+                WhatsNewSettingsView(configuration: configuration)
             case .featureRequests, .testFeatures:
                 FeatureBoardView(
                     appIdentifier: configuration.appIdentifier,
@@ -353,8 +337,9 @@ public struct FeatureBoardSettingsSection: View {
     }
 
     private static var updatesTitle: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        guard let version, !version.isEmpty else { return "Updates" }
+        guard let version = whatsNewAppVersion(from: Bundle.main.infoDictionary) else {
+            return "Updates"
+        }
         return "Version \(version) updates"
     }
 

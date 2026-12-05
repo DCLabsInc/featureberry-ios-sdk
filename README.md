@@ -76,10 +76,9 @@ shown, after the board closes, and when the board loads its roadmap; call
 Count-loading errors are shown in the section and available through
 `FeatureBoardSDK.shared.errorMessage`. The testing row follows the persisted
 `FeatureBerry.userIsTesting` setting. `FeatureBoardSDK.shared.isTestMode` reads
-and updates the same setting. **New in v[version]** opens the same What's New
-release and reviews flow as `CheckWhatsNew()`. The SDK key identifies the app and
-published release. The version comes
-from `CFBundleShortVersionString`; if missing, the row says **What's New**.
+and updates the same setting. **Version [version] updates** opens the release
+and reviews flow for the app's current `CFBundleShortVersionString`. No release
+codeword is needed.
 
 By default each row opens its page in a sheet. If your settings screen is inside a
 `NavigationStack`, pass `presentation: .push` to slide pages in from the right with
@@ -457,11 +456,12 @@ feature list.
 
 ### What's New
 
-After configuring feature flags, call `FeatureBerry.CheckWhatsNew()`
-on the main actor. The SDK fetches the published release and presents its shipped
-and testing features, including a testing-mode toggle. Continue opens showcased
-reviews and offers an App Store review request; Apple decides whether to show the
-review prompt. No test session or screen recording starts automatically.
+After configuring feature flags, call `FeatureBerry.CheckWhatsNew()` on the main
+actor. The SDK reads `CFBundleShortVersionString`, looks up the matching published
+release, and presents its shipped and testing features, including a testing-mode
+toggle. Continue opens showcased reviews and offers an App Store review request;
+Apple decides whether to show the review prompt. No test session or screen
+recording starts automatically.
 
 **UIKit:** Call from a view controller after it is visible:
 
@@ -498,13 +498,12 @@ are logged under the `com.featureberry.sdk` / `WhatsNew` category; call again
 when the app is ready to retry. The SDK requires one active scene with a key
 window and no other modal; it waits briefly for the UI to become ready.
 
-The endpoints `/api/sdk/v1/releases/whatsnew` and `/api/sdk/v1/reviews/showcased`
-must accept the app's non-admin SDK key. Never embed an owner/admin key.
-For a custom UI, the previous data-only check is now called
-`try await FeatureBerry.fetchWhatsNewData()`; it retains its
-original feature-list and horizon behavior and has separate version tracking.
-Existing `try await FeatureBerry.CheckWhatsNew(...)` integrations should migrate
-to that method or remove their custom presentation and use the one-call flow.
+The What's New endpoint is requested as
+`GET /api/sdk/v1/releases/whatsnew?version=<CFBundleShortVersionString>`; it and
+`/api/sdk/v1/reviews/showcased` must accept the app's non-admin SDK key. Never
+embed an owner/admin key. For custom UI, the separate data-only
+`try await FeatureBerry.fetchWhatsNewData()` API retains its original
+feature-list and horizon behavior and has separate version tracking.
 
 The Feature Board only starts recording when the user explicitly enables Add Video
 and confirms. It does not require `FeatureBerrySessionManager.configure(...)` or
