@@ -7,13 +7,13 @@ import Testing
         apiKey: "client-key",
         baseURL: URL(string: "https://portal.featureberry.com")!)
 
-    @Test func releaseRequestUsesHeaderAndEncodedCodeword() throws {
-        let request = try client.releaseRequest(codeword: "release & 2")
+    @Test func releaseRequestUsesHeaderAndEncodedMarketingVersion() throws {
+        let request = try client.releaseRequest(version: "2.3 & 4")
         let components = try #require(request.url.flatMap {
             URLComponents(url: $0, resolvingAgainstBaseURL: false)
         })
         #expect(components.path == "/api/sdk/v1/releases/whatsnew")
-        #expect(components.queryItems == [URLQueryItem(name: "codeword", value: "release & 2")])
+        #expect(components.queryItems == [URLQueryItem(name: "version", value: "2.3 & 4")])
         #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "client-key")
         #expect(!components.queryItems!.contains { $0.name == "apiKey" })
     }
@@ -22,16 +22,18 @@ import Testing
         #expect(whatsNewSettingsTitle(from: [
             "CFBundleShortVersionString": " 2.3 ", "CFBundleVersion": "45"
         ]) == "New in v2.3")
+        #expect(whatsNewAppVersion(from: ["CFBundleShortVersionString": " 2.3 "]) == "2.3")
+        #expect(whatsNewAppVersion(from: ["CFBundleVersion": "45"]) == nil)
         #expect(whatsNewSettingsTitle(from: ["CFBundleShortVersionString": "  "]) == "What's New")
         #expect(whatsNewSettingsTitle(from: nil) == "What's New")
     }
 
-    @Test func releaseRequestWithoutCodewordUsesOnlyAPIKeyHeader() throws {
-        let request = try client.releaseRequest()
+    @Test func releaseRequestWithoutCodewordUsesVersionQueryAndAPIKeyHeader() throws {
+        let request = try client.releaseRequest(version: "2.3")
         let components = try #require(request.url.flatMap {
             URLComponents(url: $0, resolvingAgainstBaseURL: false)
         })
-        #expect(components.queryItems == nil)
+        #expect(components.queryItems == [URLQueryItem(name: "version", value: "2.3")])
         #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "client-key")
     }
 
@@ -73,7 +75,7 @@ import Testing
         let insecure = WhatsNewClient(
             apiKey: "client-key",
             baseURL: URL(string: "http://example.com")!)
-        #expect(throws: FeatureBerryError.invalidURL) { try insecure.releaseRequest(codeword: "release") }
+        #expect(throws: FeatureBerryError.invalidURL) { try insecure.releaseRequest(version: "2.3") }
         #expect(throws: FeatureBerryError.invalidURL) { try insecure.reviewsRequest() }
     }
 
