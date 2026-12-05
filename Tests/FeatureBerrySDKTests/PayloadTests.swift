@@ -102,11 +102,11 @@ import UIKit
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let vendorId = "12345678-1234-1234-1234-123456789012"
-        defaults.set("HappyBunny1234", forKey: "featureberry.testerName.sample")
+        defaults.set("HappyBunny1234", forKey: FeatureBerryIdentity.usernameKey)
         #expect(try FeatureBerryIdentity.resolve(
-            vendorIdentifier: vendorId, appShortName: "sample", defaults: defaults).testerName.isEmpty)
+            vendorIdentifier: vendorId, defaults: defaults).testerName.isEmpty)
         #expect(try FeatureBerryIdentity.suggestedName(
-            vendorIdentifier: vendorId, appShortName: "sample", defaults: defaults) == "HappyBunny9012")
+            vendorIdentifier: vendorId, defaults: defaults) == "HappyBunny9012")
     }
 
     @Test func missingOrInvalidVendorIDDoesNotCreateAnIdentity() throws {
@@ -212,7 +212,7 @@ import UIKit
         #expect(request.httpBody?.range(of: Data(#""deviceModel""#.utf8)) == nil)
     }
 
-    @Test func resultRequestUsesExplicitAppShortName() throws {
+    @Test func resultRequestDoesNotSendAppShortName() throws {
         let client = FeatureBerryClient(configuration: .init(apiKey: "k123"))
         let result = FeatureBerryTestResult(
             testType: .feature,
@@ -223,10 +223,10 @@ import UIKit
             feedback: "Feedback",
             checkedItems: [])
 
-        let request = try client.makeResultRequest(result, appShortName: "StepDog")
+        let request = try client.makeResultRequest(result)
         let json = try #require(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
 
-        #expect(json["appShortName"] as? String == "StepDog")
+        #expect(json["appShortName"] == nil)
     }
 
     @Test func resultRequestEncodesOptionalTelemetryAtTopLevel() throws {
@@ -278,10 +278,9 @@ import UIKit
             vendorId: "vendor-1", testerName: "HappyBunny9012",
             outcome: nil,
             feedback: "Feedback",
-            checkedItems: ["check-1"],
-            appShortName: "StepDog")
+            checkedItems: ["check-1"])
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(result)) as? [String: Any])
-        #expect(json["appShortName"] as? String == "StepDog")
+        #expect(json["appShortName"] == nil)
         #expect(json["testType"] == nil)
         #expect(json["checkedItems"] == nil)
         #expect(json["outcome"] == nil)

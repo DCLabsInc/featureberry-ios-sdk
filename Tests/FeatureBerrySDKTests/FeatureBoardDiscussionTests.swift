@@ -87,7 +87,7 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
     @Test func bugAndCommentRequestsUseVendorIdentity() async throws {
         _ = DiscussionMockProtocol.log.take()
         let configuration = FeatureBoardConfiguration(
-            appShortName: "Example", apiKey: "sdk-key", baseURL: URL(string: "https://example.com")!)
+            apiKey: "sdk-key", baseURL: URL(string: "https://example.com")!)
         let sessionConfiguration = URLSessionConfiguration.ephemeral
         sessionConfiguration.protocolClasses = [DiscussionMockProtocol.self]
         let session = URLSession(configuration: sessionConfiguration)
@@ -122,8 +122,7 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
                 && $0.value(forHTTPHeaderField: "X-FeatureBerry-Tester-Name") == identity.testerName
                 && $0.value(forHTTPHeaderField: "Authorization") == nil
         })
-        #expect(URLComponents(url: try #require(requests[0].url), resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "appShortName" })?.value == "Example")
+        #expect(URLComponents(url: try #require(requests[0].url), resolvingAgainstBaseURL: false)?.queryItems == nil)
         let readData = try #require(captured[2].body)
         let readBody = try #require(JSONSerialization.jsonObject(with: readData) as? [String: Any])
         #expect(readBody["lastAdminCommentId"] as? Int == 8)
@@ -134,7 +133,7 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
         let bugBody = try #require(JSONSerialization.jsonObject(with: bugData) as? [String: Any])
         #expect(requests[4].url?.path == "/api/sdk/v1/submissions/bugs")
         #expect(bugBody["title"] as? String == "Crash")
-        #expect(bugBody["appShortName"] as? String == "Example")
+        #expect(bugBody["appShortName"] == nil)
         #expect(bugBody["description"] == nil)
         #expect(requests[5].url?.path == "/api/sdk/v1/bugs/44/video")
         #expect(requests[5].value(forHTTPHeaderField: "Content-Type")?
@@ -152,7 +151,7 @@ private final class DiscussionMockProtocol: URLProtocol, @unchecked Sendable {
 
     @Test func discussionRequestsRejectInsecureURLs() async {
         let client = FeatureBoardDiscussionClient(configuration: .init(
-            appShortName: "Example", apiKey: "key", baseURL: URL(string: "http://example.com")!))
+            apiKey: "key", baseURL: URL(string: "http://example.com")!))
         await #expect(throws: FeatureBerryError.invalidURL) {
             try await client.fetchBugs(identity: .init(vendorId: "vendor", testerName: "Tester1234"))
         }

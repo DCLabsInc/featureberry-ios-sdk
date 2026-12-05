@@ -84,17 +84,15 @@ struct FeatureBoardDiscussionClient: Sendable {
         var resolvedID: Int? { id ?? bugId ?? featureId }
     }
     private struct CreateSdkSubmissionRequest: Encodable {
-        let appShortName: String
         let title: String
         let description: String?
     }
-    private struct CommentRequest: Encodable { let appShortName: String; let body: String }
-    private struct ReadRequest: Encodable { let appShortName: String; let lastAdminCommentId: Int }
+    private struct CommentRequest: Encodable { let body: String }
+    private struct ReadRequest: Encodable { let lastAdminCommentId: Int }
 
     func fetchBugs(identity: FeatureBerryUserIdentity) async throws -> [FeatureBoardBug] {
         let data = try await send(
-            path: "/api/sdk/v1/bugs", method: "GET",
-            query: [URLQueryItem(name: "appShortName", value: configuration.appShortName)], identity: identity)
+            path: "/api/sdk/v1/bugs", method: "GET", identity: identity)
         return try JSONDecoder().decode(BugResponse.self, from: data).bugs
     }
 
@@ -105,7 +103,6 @@ struct FeatureBoardDiscussionClient: Sendable {
         let data = try await send(
             path: "/api/sdk/v1/submissions/bugs", method: "POST",
             body: JSONEncoder().encode(CreateSdkSubmissionRequest(
-                appShortName: configuration.appShortName,
                 title: title,
                 description: description)),
             identity: identity)
@@ -131,28 +128,26 @@ struct FeatureBoardDiscussionClient: Sendable {
 
     func fetchComments(featureID: Int, identity: FeatureBerryUserIdentity) async throws -> [FeatureBoardComment] {
         let data = try await send(
-            path: "/api/sdk/v1/features/\(featureID)/comments", method: "GET",
-            query: [URLQueryItem(name: "appShortName", value: configuration.appShortName)], identity: identity)
+            path: "/api/sdk/v1/features/\(featureID)/comments", method: "GET", identity: identity)
         return try JSONDecoder().decode(CommentResponse.self, from: data).comments
     }
 
     func submitComment(featureID: Int, body: String, identity: FeatureBerryUserIdentity) async throws {
         _ = try await send(
             path: "/api/sdk/v1/features/\(featureID)/comments", method: "POST",
-            body: JSONEncoder().encode(CommentRequest(appShortName: configuration.appShortName, body: body)),
+            body: JSONEncoder().encode(CommentRequest(body: body)),
             identity: identity)
     }
 
     func markRead(featureID: Int, lastAdminCommentID: Int, identity: FeatureBerryUserIdentity) async throws {
         _ = try await send(
             path: "/api/sdk/v1/features/\(featureID)/comments/read", method: "POST",
-            body: JSONEncoder().encode(ReadRequest(
-                appShortName: configuration.appShortName, lastAdminCommentId: lastAdminCommentID)),
+            body: JSONEncoder().encode(ReadRequest(lastAdminCommentId: lastAdminCommentID)),
             identity: identity)
     }
 
     private func send(
-        path: String, method: String, query: [URLQueryItem] = [], body: Data? = nil,
+        path: String, method: String, body: Data? = nil,
         identity: FeatureBerryUserIdentity
     ) async throws -> Data {
         guard !configuration.apiKey.isEmpty,
@@ -166,7 +161,7 @@ struct FeatureBoardDiscussionClient: Sendable {
             throw FeatureBerryError.invalidURL
         }
         components.path = path
-        components.queryItems = query.isEmpty ? nil : query
+        components.query = nil
         guard let url = components.url else { throw FeatureBerryError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = method

@@ -36,24 +36,21 @@ struct ShowcasedReview: Decodable, Identifiable, Sendable {
 }
 
 struct ShowcasedReviews: Decodable, Sendable {
-    let appShortName: String
     let reviews: [ShowcasedReview]
 }
 
 struct WhatsNewClient: Sendable {
     let apiKey: String
-    let appShortName: String
     let baseURL: URL
     var session: URLSession = .shared
 
     func releaseRequest(codeword: String) throws -> URLRequest {
         try request(path: "/api/sdk/v1/releases/whatsnew",
-                    query: URLQueryItem(name: "codeword", value: codeword))
+                    query: [URLQueryItem(name: "codeword", value: codeword)])
     }
 
     func reviewsRequest() throws -> URLRequest {
-        try request(path: "/api/sdk/v1/reviews/showcased",
-                    query: URLQueryItem(name: "appShortName", value: appShortName))
+        try request(path: "/api/sdk/v1/reviews/showcased")
     }
 
     func fetchRelease(codeword: String) async throws -> WhatsNewRelease {
@@ -64,12 +61,12 @@ struct WhatsNewClient: Sendable {
         try await fetch(ShowcasedReviews.self, request: reviewsRequest()).reviews
     }
 
-    private func request(path: String, query: URLQueryItem) throws -> URLRequest {
+    private func request(path: String, query: [URLQueryItem] = []) throws -> URLRequest {
         guard baseURL.scheme?.lowercased() == "https",
               var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         else { throw FeatureBerryError.invalidURL }
         components.path = path
-        components.queryItems = [query]
+        components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { throw FeatureBerryError.invalidURL }
         var request = URLRequest(url: url)
         request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")

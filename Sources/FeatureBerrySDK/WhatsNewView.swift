@@ -22,7 +22,7 @@ public extension FeatureBerry {
             return
         }
         FeatureBoardSDK.shared.registerReleaseCodeword(codeword, configuration: FeatureBoardConfiguration(
-            appShortName: configured.appShortName, apiKey: configured.apiKey, baseURL: configured.baseURL))
+            apiKey: configured.apiKey, baseURL: configured.baseURL))
         let infoDictionary = Bundle.main.infoDictionary
         let alwaysShow = shouldAlwaysShowWhatsNew(from: infoDictionary)
         guard let version = whatsNewVersion(from: infoDictionary) ?? (alwaysShow ? "always" : nil) else {
@@ -36,7 +36,7 @@ public extension FeatureBerry {
         ) else { return }
         isPresentingWhatsNew = true
         let api = WhatsNewClient(
-            apiKey: configured.apiKey, appShortName: configured.appShortName, baseURL: configured.baseURL)
+            apiKey: configured.apiKey, baseURL: configured.baseURL)
         Task { @MainActor in
             defer { isPresentingWhatsNew = false }
             do {
@@ -104,8 +104,7 @@ struct WhatsNewSettingsView: View {
     @State private var isLoading = true
 
     private var client: WhatsNewClient {
-        WhatsNewClient(apiKey: configuration.apiKey, appShortName: configuration.appShortName,
-                       baseURL: configuration.baseURL)
+        WhatsNewClient(apiKey: configuration.apiKey, baseURL: configuration.baseURL)
     }
 
     var body: some View {

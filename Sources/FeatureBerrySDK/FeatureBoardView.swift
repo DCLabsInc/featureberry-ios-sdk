@@ -80,7 +80,7 @@ public final class FeatureBoardSDK {
     fileprivate static var configuration: FeatureBoardConfiguration? {
         guard let client = FeatureBerry.client else { return nil }
         return FeatureBoardConfiguration(
-            appShortName: client.appShortName, apiKey: client.apiKey, baseURL: client.baseURL)
+            apiKey: client.apiKey, baseURL: client.baseURL)
     }
 
     /// Refreshes the counts from the roadmap. Errors are exposed in `errorMessage`.
@@ -108,7 +108,7 @@ public final class FeatureBoardSDK {
             countsConfiguration = configuration
         }
         do {
-            let identity = try? FeatureBerryIdentity.current(appShortName: configuration.appShortName)
+            let identity = try? FeatureBerryIdentity.current()
             async let featureResponse = FeatureBoardClient(configuration: configuration)
                 .fetchFeatures(identity: identity)
             async let bugResponse = identity == nil ? nil
@@ -343,7 +343,7 @@ public struct FeatureBoardSettingsSection: View {
                     releaseCodeword: releaseCodeword ?? sdk.registeredReleaseCodeword(for: configuration))
             case .featureRequests, .testFeatures:
                 FeatureBoardView(
-                    appShortName: configuration.appShortName,
+                    appIdentifier: configuration.appIdentifier,
                     apiKey: configuration.apiKey,
                     baseURL: configuration.baseURL,
                     kind: destination.kind)
@@ -495,7 +495,7 @@ private struct FeatureBoardVideoPlayer: View {
 /// A button that presents the FeatureBerry roadmap as a native sheet.
 @MainActor
 public struct FeatureBerryFeatureBoardButton: View {
-    private let appShortName: String
+    private let appIdentifier: String
     private let apiKey: String
     private let baseURL: URL
     private let title: String
@@ -503,14 +503,33 @@ public struct FeatureBerryFeatureBoardButton: View {
     @State private var isPresented = false
 
     public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board"
+    ) {
+        self.init(appIdentifier: apiKey, apiKey: apiKey, baseURL: baseURL, title: title, initialTab: .open)
+    }
+
+    public init(
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        title: String = "Feature Board",
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        self.init(appIdentifier: apiKey, apiKey: apiKey, baseURL: baseURL, title: title, initialTab: initialTab)
+    }
+
+    @available(*, deprecated, message: "The API key identifies the app; omit appShortName.")
+    public init(
         appShortName: String,
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         title: String = "Feature Board"
     ) {
-        self.init(appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, title: title, initialTab: .open)
+        self.init(appIdentifier: apiKey, apiKey: apiKey, baseURL: baseURL, title: title, initialTab: .open)
     }
 
+    @available(*, deprecated, message: "The API key identifies the app; omit appShortName.")
     public init(
         appShortName: String,
         apiKey: String,
@@ -518,7 +537,17 @@ public struct FeatureBerryFeatureBoardButton: View {
         title: String = "Feature Board",
         initialTab: FeatureBerryFeatureBoardInitialTab
     ) {
-        self.appShortName = appShortName
+        self.init(appIdentifier: apiKey, apiKey: apiKey, baseURL: baseURL, title: title, initialTab: initialTab)
+    }
+
+    private init(
+        appIdentifier: String,
+        apiKey: String,
+        baseURL: URL,
+        title: String,
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        self.appIdentifier = appIdentifier
         self.apiKey = apiKey
         self.baseURL = baseURL
         self.title = title
@@ -528,7 +557,7 @@ public struct FeatureBerryFeatureBoardButton: View {
     public var body: some View {
         Button(title) { isPresented = true }
         .sheet(isPresented: $isPresented) {
-            FeatureBoardView(appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, kind: initialTab.boardKind)
+            FeatureBoardView(appIdentifier: appIdentifier, apiKey: apiKey, baseURL: baseURL, kind: initialTab.boardKind)
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
@@ -540,13 +569,40 @@ public struct FeatureBerryFeatureBoardButton: View {
 public enum FeatureBerryFeatureBoard {
     public static func present(
         from presenter: UIViewController,
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL
+    ) {
+        present(from: presenter, apiKey: apiKey, baseURL: baseURL, initialTab: .open)
+    }
+
+    public static func present(
+        from presenter: UIViewController,
+        apiKey: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        initialTab: FeatureBerryFeatureBoardInitialTab
+    ) {
+        let controller = UIHostingController(
+            rootView: FeatureBoardView(
+                appIdentifier: apiKey, apiKey: apiKey, baseURL: baseURL, kind: initialTab.boardKind))
+        controller.modalPresentationStyle = .pageSheet
+        if let sheet = controller.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+        }
+        presenter.present(controller, animated: true)
+    }
+
+    @available(*, deprecated, message: "The API key identifies the app; omit appShortName.")
+    public static func present(
+        from presenter: UIViewController,
         appShortName: String,
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL
     ) {
-        present(from: presenter, appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, initialTab: .open)
+        present(from: presenter, apiKey: apiKey, baseURL: baseURL)
     }
 
+    @available(*, deprecated, message: "The API key identifies the app; omit appShortName.")
     public static func present(
         from presenter: UIViewController,
         appShortName: String,
@@ -554,15 +610,7 @@ public enum FeatureBerryFeatureBoard {
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         initialTab: FeatureBerryFeatureBoardInitialTab
     ) {
-        let controller = UIHostingController(
-            rootView: FeatureBoardView(
-                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL, kind: initialTab.boardKind))
-        controller.modalPresentationStyle = .pageSheet
-        if let sheet = controller.sheetPresentationController {
-            sheet.detents = [.large()]
-            sheet.prefersGrabberVisible = true
-        }
-        presenter.present(controller, animated: true)
+        present(from: presenter, apiKey: apiKey, baseURL: baseURL, initialTab: initialTab)
     }
 
     static func presentRecordingFeedback(
@@ -574,9 +622,9 @@ public enum FeatureBerryFeatureBoard {
         guard !presenter.isBeingDismissed, !presenter.isBeingPresented else { return false }
         let root = context.isBugReport
             ? AnyView(FeatureBoardBugReportsView(configuration: FeatureBoardConfiguration(
-                appShortName: context.appShortName, apiKey: apiKey, baseURL: context.baseURL)))
+                appIdentifier: context.appIdentifier, apiKey: apiKey, baseURL: context.baseURL)))
             : AnyView(FeatureBoardView(
-                appShortName: context.appShortName, apiKey: apiKey, baseURL: context.baseURL,
+                appIdentifier: context.appIdentifier, apiKey: apiKey, baseURL: context.baseURL,
                 recordingContext: context))
         let controller = UIHostingController(rootView: root)
         controller.modalPresentationStyle = .pageSheet
@@ -610,7 +658,7 @@ private struct FeatureBoardView: View {
         case suggest(String, String)
     }
 
-    let appShortName: String
+    let appIdentifier: String
     let apiKey: String
     let baseURL: URL
     let recordingContext: BoardRecordingContext?
@@ -633,10 +681,10 @@ private struct FeatureBoardView: View {
     @State private var statusMessage: String?
 
     init(
-        appShortName: String, apiKey: String, baseURL: URL,
+        appIdentifier: String, apiKey: String, baseURL: URL,
         kind: FeatureBoardKind = .featureRequests, recordingContext: BoardRecordingContext? = nil
     ) {
-        self.appShortName = appShortName
+        self.appIdentifier = appIdentifier
         self.apiKey = apiKey
         self.baseURL = baseURL
         self.recordingContext = recordingContext
@@ -646,7 +694,7 @@ private struct FeatureBoardView: View {
 
     private var client: FeatureBoardClient {
         FeatureBoardClient(configuration: FeatureBoardConfiguration(
-            appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
+            appIdentifier: appIdentifier, apiKey: apiKey, baseURL: baseURL))
     }
 
     private var features: [FeatureBerryRoadmapFeature] {
@@ -733,13 +781,13 @@ private struct FeatureBoardView: View {
                 if let feature = (recoveryFeature?.id == id ? recoveryFeature : nil)
                     ?? response?.features.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
-                        feature: feature, appShortName: appShortName, apiKey: apiKey,
+                        feature: feature, appIdentifier: appIdentifier, apiKey: apiKey,
                         baseURL: baseURL,
                         hasReached: reachedCodewords.contains(
                             feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
                         onRecordingStarted: { dismiss() },
                         onTested: { codeword, vendorId in
-                            let store = TestedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: vendorId)
+                            let store = TestedFeatures(appIdentifier: appIdentifier, baseURL: baseURL, vendorId: vendorId)
                             store.markTested(codeword)
                             testedCodewords = store.codewords
                         })
@@ -750,11 +798,11 @@ private struct FeatureBoardView: View {
             userIsTesting = FeatureBerry.userIsTesting
             loadIdentityAndProgress()
             await FeatureBerrySessionManager.shared.recoverBoardSession(
-                appShortName: appShortName, apiKey: apiKey, baseURL: baseURL)
+                appIdentifier: appIdentifier, apiKey: apiKey, baseURL: baseURL)
             await loadFeatures()
             let context = recordingContext ?? FeatureBerrySessionManager.shared.boardContext
             if let context, !context.isBugReport,
-               context.appShortName == appShortName, context.baseURL == baseURL,
+               context.appIdentifier == appIdentifier, context.baseURL == baseURL,
                FeatureBerrySessionManager.shared.boardAwaitingFeedback {
                 let feature = response?.features.first(where: { feature in
                     let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -822,7 +870,7 @@ private struct FeatureBoardView: View {
     }
 
     private func refreshTesterName() {
-        if let identity = try? FeatureBerryIdentity.current(appShortName: appShortName) {
+        if let identity = try? FeatureBerryIdentity.current() {
             testerName = identity.testerName
         }
     }
@@ -830,7 +878,7 @@ private struct FeatureBoardView: View {
     /// Asks the user to accept a name on their first action; returns nil if they cancel.
     private func acceptedIdentity() async -> FeatureBerryUserIdentity? {
         do {
-            let identity = try await FeatureBerryIdentity.acceptedIdentity(appShortName: appShortName)
+            let identity = try await FeatureBerryIdentity.acceptedIdentity()
             if let identity { testerName = identity.testerName }
             return identity
         } catch {
@@ -872,10 +920,10 @@ private struct FeatureBoardView: View {
 
     private func loadIdentityAndProgress() {
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
-            let reached = ReachedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
-            let tested = TestedFeatures(appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId)
-            try FeatureBoardProgressMigration.migrate(appShortName: appShortName, baseURL: baseURL, identity: identity)
+            let identity = try FeatureBerryIdentity.current()
+            let reached = ReachedFeatures(appIdentifier: appIdentifier, baseURL: baseURL, vendorId: identity.vendorId)
+            let tested = TestedFeatures(appIdentifier: appIdentifier, baseURL: baseURL, vendorId: identity.vendorId)
+            try FeatureBoardProgressMigration.migrate(appIdentifier: appIdentifier, baseURL: baseURL, identity: identity)
             reachedCodewords = reached.codewords
             testedCodewords = tested.codewords
             testerName = identity.testerName
@@ -888,13 +936,13 @@ private struct FeatureBoardView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+            let identity = try FeatureBerryIdentity.current()
             response = try await client.fetchFeatures(identity: identity)
             reachedCodewords = ReachedFeatures(
-                appShortName: appShortName, baseURL: baseURL, vendorId: identity.vendorId).codewords
+                appIdentifier: appIdentifier, baseURL: baseURL, vendorId: identity.vendorId).codewords
             if let response {
                 FeatureBoardSDK.shared.updateCounts(response, configuration: FeatureBoardConfiguration(
-                    appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
+                    appIdentifier: appIdentifier, apiKey: apiKey, baseURL: baseURL))
             }
             errorMessage = nil
         } catch {
@@ -931,7 +979,6 @@ private struct FeatureBoardView: View {
                 statusMessage = "Your vote has been recorded."
             case let .suggest(name, description):
                 try await client.suggest(FeatureBerryFeatureSuggestion(
-                    appShortName: appShortName,
                     title: name,
                     description: description.isEmpty ? nil : description),
                     identity: identity)
@@ -948,7 +995,7 @@ private struct FeatureBoardView: View {
 @MainActor
 struct FeatureBoardDetail: View {
     let feature: FeatureBerryRoadmapFeature
-    let appShortName: String
+    let appIdentifier: String
     let apiKey: String
     let baseURL: URL
     let hasReached: Bool
@@ -964,11 +1011,11 @@ struct FeatureBoardDetail: View {
     @ObservedObject private var sessionManager = FeatureBerrySessionManager.shared
 
     init(
-        feature: FeatureBerryRoadmapFeature, appShortName: String, apiKey: String, baseURL: URL,
+        feature: FeatureBerryRoadmapFeature, appIdentifier: String, apiKey: String, baseURL: URL,
         hasReached: Bool, onRecordingStarted: @escaping () -> Void, onTested: @escaping (String, String) -> Void
     ) {
         self.feature = feature
-        self.appShortName = appShortName
+        self.appIdentifier = appIdentifier
         self.apiKey = apiKey
         self.baseURL = baseURL
         self.hasReached = hasReached
@@ -982,7 +1029,7 @@ struct FeatureBoardDetail: View {
 
     private var pendingRecording: BoardRecordingContext? {
         guard sessionManager.boardAwaitingFeedback, let context = sessionManager.boardContext,
-              context.appShortName == appShortName, context.baseURL == baseURL,
+              context.appIdentifier == appIdentifier, context.baseURL == baseURL,
               context.codeword == codeword else { return nil }
         return context
     }
@@ -1005,7 +1052,7 @@ struct FeatureBoardDetail: View {
                 FeatureBoardCommentsSection(
                     featureID: feature.id, isBug: feature.isBug,
                     configuration: FeatureBoardConfiguration(
-                        appShortName: appShortName, apiKey: apiKey, baseURL: baseURL))
+                        appIdentifier: appIdentifier, apiKey: apiKey, baseURL: baseURL))
             }
             if !feature.isBug && (feature.boardTab == .testing || pendingRecording != nil) {
                 Section("Feedback") {
@@ -1035,7 +1082,7 @@ struct FeatureBoardDetail: View {
                                 await sessionManager.cancelSession()
                                 if submitted {
                                     do {
-                                        let identity = try FeatureBerryIdentity.current(appShortName: appShortName)
+                                        let identity = try FeatureBerryIdentity.current()
                                         onTested(codeword, vendorId ?? identity.vendorId)
                                         feedback = ""
                                         message = "Your feedback was submitted without the video."
@@ -1105,7 +1152,7 @@ struct FeatureBoardDetail: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(appShortName: appShortName) else {
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity() else {
                 return
             }
             let recordingVendorId = pendingRecording?.vendorId
@@ -1115,7 +1162,7 @@ struct FeatureBoardDetail: View {
                 let client = FeatureBerryClient(configuration: .init(apiKey: apiKey, baseURL: baseURL))
                 let telemetry = await FeatureBerryDeviceTelemetry.collect()
                 let result = BoardRecordingContext(
-                    appShortName: appShortName, baseURL: baseURL, codeword: codeword,
+                    appIdentifier: appIdentifier, baseURL: baseURL, codeword: codeword,
                     email: "", feedback: feedback, testerName: identity.testerName,
                     vendorId: identity.vendorId).result(identity: identity)
                 try await client.submitTestResult(result, telemetry: telemetry)
@@ -1135,11 +1182,11 @@ struct FeatureBoardDetail: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(appShortName: appShortName) else {
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity() else {
                 return
             }
             var context = BoardRecordingContext(
-                appShortName: appShortName, baseURL: baseURL, codeword: codeword,
+                appIdentifier: appIdentifier, baseURL: baseURL, codeword: codeword,
                 email: "", feedback: feedback, testerName: identity.testerName, vendorId: identity.vendorId)
             context.featureId = feature.id
             context.featureTitle = feature.title

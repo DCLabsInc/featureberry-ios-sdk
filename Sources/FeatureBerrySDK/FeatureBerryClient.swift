@@ -11,6 +11,7 @@ public struct FeatureBerryConfiguration: Sendable {
     /// "iOS SDK API key" generated in FeatureBerry Settings.
     public var apiKey: String
     public var baseURL: URL
+    /// App Group used to share cached flags and testing mode with app extensions. Nil uses standard defaults.
     public var appGroupID: String?
 
     public init(
@@ -67,7 +68,6 @@ public struct FeatureBerryTest: Decodable, Sendable {
 }
 
 public struct FeatureBerryTestResult: Encodable, Sendable {
-    public var appShortName: String?
     public let testType: FeatureBerryTestType
     public let codeword: String
     public let vendorId: String
@@ -83,10 +83,8 @@ public struct FeatureBerryTestResult: Encodable, Sendable {
         testerName: String,
         outcome: String?,
         feedback: String,
-        checkedItems: [String],
-        appShortName: String? = nil
+        checkedItems: [String]
     ) {
-        self.appShortName = appShortName
         self.testType = testType
         self.codeword = codeword
         self.vendorId = vendorId
@@ -96,9 +94,24 @@ public struct FeatureBerryTestResult: Encodable, Sendable {
         self.checkedItems = checkedItems
     }
 
+    @available(*, deprecated, message: "The API key identifies the app; appShortName is not sent.")
+    public init(
+        testType: FeatureBerryTestType,
+        codeword: String,
+        vendorId: String,
+        testerName: String,
+        outcome: String?,
+        feedback: String,
+        checkedItems: [String],
+        appShortName: String?
+    ) {
+        self.init(
+            testType: testType, codeword: codeword, vendorId: vendorId, testerName: testerName,
+            outcome: outcome, feedback: feedback, checkedItems: checkedItems)
+    }
+
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(appShortName, forKey: .appShortName)
         try container.encode(codeword, forKey: .codeword)
         try container.encode(vendorId, forKey: .vendorId)
         try container.encode(testerName, forKey: .testerName)
@@ -115,7 +128,6 @@ public struct FeatureBerryTestResult: Encodable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case appShortName
         case codeword
         case vendorId
         case testerName
@@ -247,17 +259,12 @@ public struct FeatureBerryClient: Sendable {
 
     func makeResultRequest(
         _ result: FeatureBerryTestResult,
-        telemetry: FeatureBerryDeviceTelemetry? = nil,
-        appShortName: String? = nil
+        telemetry: FeatureBerryDeviceTelemetry? = nil
     ) throws -> URLRequest {
         guard configuration.baseURL.scheme?.lowercased() == "https",
               configuration.baseURL.host?.isEmpty == false,
               configuration.baseURL.user == nil, configuration.baseURL.password == nil else {
             throw FeatureBerryError.invalidURL
-        }
-        var result = result
-        if result.appShortName == nil {
-            result.appShortName = appShortName
         }
         return try makeRequest(
             method: "POST",
@@ -363,9 +370,8 @@ public struct FeatureBerryClient: Sendable {
         videoURL: URL? = nil,
         crashLogURL: URL? = nil
     ) async throws {
-        let appShortName = await MainActor.run { FeatureBerry.client?.appShortName }
         let data = try await send(request: makeResultRequest(
-            result, telemetry: telemetry, appShortName: appShortName))
+            result, telemetry: telemetry))
         guard videoURL != nil || crashLogURL != nil else { return }
 
         let response = try JSONDecoder().decode(TestResultResponse.self, from: data)

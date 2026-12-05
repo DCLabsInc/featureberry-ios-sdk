@@ -47,10 +47,9 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
 }
 
 @Suite struct FeatureFlagClientTests {
-    @Test func horizonRequestUsesExpectedEndpointAndQueryParameters() throws {
+    @Test func horizonRequestUsesCodewordQueryAndAPIKeyHeader() throws {
         let client = FeatureBerryFeatureClient(
             apiKey: "key & value",
-            appShortName: "sample app",
             baseURL: URL(string: "https://portal.featureberry.com")!)
 
         let request = try client.makeHorizonRequest(codeword: "dark&mode")
@@ -61,13 +60,13 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(request.httpMethod == "GET")
         #expect(components.path == "/api/sdk/feature/horizon")
         #expect(components.queryItems?.first(where: { $0.name == "codeword" })?.value == "dark&mode")
-        #expect(components.queryItems?.first(where: { $0.name == "apiKey" })?.value == "key & value")
+        #expect(components.queryItems?.allSatisfy { $0.name != "apiKey" } == true)
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "key & value")
     }
 
-    @Test func featuresRequestUsesExpectedEndpointAndQueryParameters() throws {
+    @Test func featuresRequestUsesAPIKeyHeaderWithoutAppNameQuery() throws {
         let client = FeatureBerryFeatureClient(
             apiKey: "sdk-key",
-            appShortName: "sample app",
             baseURL: URL(string: "https://portal.featureberry.com")!)
 
         let request = try client.makeFeaturesRequest()
@@ -77,14 +76,13 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
 
         #expect(request.httpMethod == "GET")
         #expect(components.path == "/api/sdk/app/features")
-        #expect(components.queryItems?.first(where: { $0.name == "appShortName" })?.value == "sample app")
-        #expect(components.queryItems?.first(where: { $0.name == "apiKey" })?.value == "sdk-key")
+        #expect(components.queryItems == nil)
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key")
     }
 
     @Test func featureFlagRequestsRequireHttps() {
         let client = FeatureBerryFeatureClient(
             apiKey: "sdk-key",
-            appShortName: "sample",
             baseURL: URL(string: "http://portal.featureberry.com")!)
 
         #expect(throws: FeatureBerryError.invalidURL) {
@@ -161,7 +159,7 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
             FeatureBerry.client = previousClient
             FeatureBerry.userIsTesting = false
         }
-        FeatureBerry.configure(apiKey: "sdk-key", appShortName: "sample")
+        FeatureBerry.configure(apiKey: "sdk-key")
         #expect(FeatureBerry.userIsTesting)
     }
 

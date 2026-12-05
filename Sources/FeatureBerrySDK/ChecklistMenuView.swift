@@ -245,7 +245,7 @@ struct ChecklistMenuView: View {
             .navigationTitle(test.title)
             .task {
                 do {
-                    testerName = try FeatureBerryIdentity.current(appShortName: FeatureBerry.client?.appShortName).testerName
+                    testerName = try FeatureBerryIdentity.current().testerName
                 } catch {
                     submissionError = error.localizedDescription
                 }

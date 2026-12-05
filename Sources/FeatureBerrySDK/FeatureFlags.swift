@@ -93,34 +93,27 @@ struct FeatureBerryFlagsResponse: Decodable, Sendable {
 
 struct FeatureBerryFeatureClient: Sendable {
     let apiKey: String
-    let appShortName: String
     let baseURL: URL
     private let session: URLSession
 
     init(
         apiKey: String,
-        appShortName: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         session: URLSession = .shared
     ) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.appShortName = appShortName
         self.baseURL = baseURL
         self.session = session
     }
 
     func makeHorizonRequest(codeword: String) throws -> URLRequest {
         try makeRequest(path: "/api/sdk/feature/horizon", query: [
-            URLQueryItem(name: "codeword", value: codeword),
-            URLQueryItem(name: "apiKey", value: apiKey)
+            URLQueryItem(name: "codeword", value: codeword)
         ])
     }
 
     func makeFeaturesRequest() throws -> URLRequest {
-        try makeRequest(path: "/api/sdk/app/features", query: [
-            URLQueryItem(name: "appShortName", value: appShortName),
-            URLQueryItem(name: "apiKey", value: apiKey)
-        ])
+        try makeRequest(path: "/api/sdk/app/features", query: [])
     }
 
     func fetchHorizon(codeword: String) async throws -> FeatureBerryHorizon {
@@ -174,11 +167,12 @@ struct FeatureBerryFeatureClient: Sendable {
             throw FeatureBerryError.invalidURL
         }
         components.path = path
-        components.queryItems = query
+        components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { throw FeatureBerryError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
         return request
     }
 
@@ -266,7 +260,7 @@ public enum FeatureBerry {
     public static func setUserIsTesting(_ enabled: Bool) async -> Bool {
         if enabled && !userIsTesting {
             do {
-                guard try await FeatureBerryIdentity.acceptedIdentity(appShortName: client?.appShortName) != nil else {
+                guard try await FeatureBerryIdentity.acceptedIdentity() != nil else {
                     return userIsTesting
                 }
             } catch {
@@ -277,11 +271,10 @@ public enum FeatureBerry {
         return userIsTesting
     }
 
-    /// Configure feature flags with the app's SDK API key and FeatureBerry short name.
+    /// Configure feature flags with the app's SDK API key.
     /// The full flag map is prefetched and persisted to the configured app group.
     public static func configure(
         apiKey: String,
-        appShortName: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         appGroupID: String? = nil
     ) {
@@ -293,13 +286,23 @@ public enum FeatureBerry {
         flagsLoadTask = nil
         flagsLoadGeneration += 1
         flagsLoadError = nil
-        client = FeatureBerryFeatureClient(apiKey: apiKey, appShortName: appShortName, baseURL: baseURL)
+        client = FeatureBerryFeatureClient(apiKey: apiKey, baseURL: baseURL)
         flagClient = FeatureBerryClient(configuration: FeatureBerryConfiguration(
             apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID))
         configureFlagStorage(appGroupID: appGroupID)
         NotificationCenter.default.post(name: configurationChangedNotification, object: nil)
         Task { try? await refreshFeatures() }
         Task { await loadFlags() }
+    }
+
+    @available(*, deprecated, message: "The API key identifies the app; omit appShortName.")
+    public static func configure(
+        apiKey: String,
+        appShortName: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        appGroupID: String? = nil
+    ) {
+        configure(apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID)
     }
 
     /// Returns a synchronous flag handle. Missing statuses evaluate to `false`.

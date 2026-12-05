@@ -26,11 +26,11 @@ enum FeatureBerryIdentity {
 
     /// The device identity. `testerName` is empty until the user accepts a name.
     @MainActor
-    static func current(appShortName: String? = nil) throws -> FeatureBerryUserIdentity {
+    static func current() throws -> FeatureBerryUserIdentity {
         #if canImport(UIKit)
         return try resolve(
             vendorIdentifier: UIDevice.current.identifierForVendor?.uuidString,
-            appShortName: appShortName, defaults: .standard)
+            defaults: .standard)
         #else
         throw FeatureBerryIdentityError.unavailable
         #endif
@@ -39,13 +39,13 @@ enum FeatureBerryIdentity {
     /// Returns the identity with an accepted name, asking the user to accept a suggested name the
     /// first time. Returns nil when the user cancels.
     @MainActor
-    static func acceptedIdentity(appShortName: String? = nil) async throws -> FeatureBerryUserIdentity? {
-        let identity = try current(appShortName: appShortName)
+    static func acceptedIdentity() async throws -> FeatureBerryUserIdentity? {
+        let identity = try current()
         if !identity.testerName.isEmpty { return identity }
         #if canImport(UIKit)
         let defaults = UserDefaults.standard
         let initial = try suggestedName(
-            vendorIdentifier: identity.vendorId, appShortName: appShortName, defaults: defaults)
+            vendorIdentifier: identity.vendorId, defaults: defaults)
         guard let name = await FeatureBerryNamePrompt.requestName(initial: initial, rotate: { previous in
             BoardTesterName.generate(excluding: previous, vendorIdentifier: identity.vendorId)
         }) else { return nil }
@@ -58,7 +58,7 @@ enum FeatureBerryIdentity {
 
     /// Reads the identity without creating or persisting a name.
     static func resolve(
-        vendorIdentifier: String?, appShortName: String? = nil, defaults: UserDefaults
+        vendorIdentifier: String?, defaults: UserDefaults
     ) throws -> FeatureBerryUserIdentity {
         let vendorId = try validatedVendorId(vendorIdentifier)
         guard defaults.bool(forKey: usernameAcceptedKey),
@@ -69,13 +69,12 @@ enum FeatureBerryIdentity {
             vendorId: vendorId, testerName: BoardTesterName.addingVendorSuffix(to: name, vendorIdentifier: vendorId))
     }
 
-    /// The first name offered to the user: a name from an older SDK version if there is one.
+    /// Reuses a previously stored name as the suggestion when one is available.
     static func suggestedName(
-        vendorIdentifier: String?, appShortName: String? = nil, defaults: UserDefaults
+        vendorIdentifier: String?, defaults: UserDefaults
     ) throws -> String {
         let vendorId = try validatedVendorId(vendorIdentifier)
         let previous = defaults.string(forKey: usernameKey)
-            ?? appShortName.flatMap { defaults.string(forKey: "featureberry.testerName.\($0)") }
         if let previous, !previous.isEmpty {
             return BoardTesterName.addingVendorSuffix(to: previous, vendorIdentifier: vendorId)
         }
