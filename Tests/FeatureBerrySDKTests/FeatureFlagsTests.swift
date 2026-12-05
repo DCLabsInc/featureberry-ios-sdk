@@ -32,12 +32,10 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let isFlagsRequest = request.url?.path == "/api/sdk/v1/flags"
         let isFailure = request.url?.host == "failure.example"
-        let hasAppShortName = request.url.flatMap { url in
-            URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                .queryItems?.first(where: { $0.name == "appShortName" })?.value
-        } != nil
+        let hasAPIKey = request.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key"
+        let hasNoQuery = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.query } == nil
         let statusCode = isFlagsRequest
-            ? (isFailure ? 503 : (hasAppShortName ? 200 : 400))
+            ? (isFailure ? 503 : (hasAPIKey && hasNoQuery ? 200 : 400))
             : 404
         let body = statusCode == 200
             ? #"{"flags":{"prairie-bison":"Shipped","testing-bison":"Testing"}}"#
@@ -53,10 +51,9 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
 }
 
 @Suite struct FeatureFlagClientTests {
-    @Test func horizonRequestUsesExpectedEndpointAndQueryParameters() throws {
+    @Test func horizonRequestUsesCodewordQueryAndAPIKeyHeader() throws {
         let client = FeatureBerryFeatureClient(
             apiKey: "key & value",
-            appShortName: "sample app",
             baseURL: URL(string: "https://portal.featureberry.com")!)
 
         let request = try client.makeHorizonRequest(codeword: "dark&mode")
@@ -67,13 +64,13 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(request.httpMethod == "GET")
         #expect(components.path == "/api/sdk/feature/horizon")
         #expect(components.queryItems?.first(where: { $0.name == "codeword" })?.value == "dark&mode")
-        #expect(components.queryItems?.first(where: { $0.name == "apiKey" })?.value == "key & value")
+        #expect(components.queryItems?.allSatisfy { $0.name != "apiKey" } == true)
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "key & value")
     }
 
-    @Test func featuresRequestUsesExpectedEndpointAndQueryParameters() throws {
+    @Test func featuresRequestUsesAPIKeyHeaderWithoutAppNameQuery() throws {
         let client = FeatureBerryFeatureClient(
             apiKey: "sdk-key",
-            appShortName: "sample app",
             baseURL: URL(string: "https://portal.featureberry.com")!)
 
         let request = try client.makeFeaturesRequest()
@@ -83,14 +80,13 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
 
         #expect(request.httpMethod == "GET")
         #expect(components.path == "/api/sdk/app/features")
-        #expect(components.queryItems?.first(where: { $0.name == "appShortName" })?.value == "sample app")
-        #expect(components.queryItems?.first(where: { $0.name == "apiKey" })?.value == "sdk-key")
+        #expect(components.queryItems == nil)
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key")
     }
 
     @Test func featureFlagRequestsRequireHttps() {
         let client = FeatureBerryFeatureClient(
             apiKey: "sdk-key",
-            appShortName: "sample",
             baseURL: URL(string: "http://portal.featureberry.com")!)
 
         #expect(throws: FeatureBerryError.invalidURL) {
@@ -152,12 +148,12 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         FeatureBerry.configureFlagStorage(appGroupID: suiteName)
         let url = try #require(URL(string: "https://example.com"))
         let reached = ReachedFeatures(
-            appShortName: "app", baseURL: url, vendorId: "tester",
+            appIdentifier: "app", baseURL: url, vendorId: "tester",
             defaults: FeatureBerry.flagDefaults)
         reached.setReached(true, for: "prairie-bison")
 
         let boardRead = ReachedFeatures(
-            appShortName: "app", baseURL: url, vendorId: "tester",
+            appIdentifier: "app", baseURL: url, vendorId: "tester",
             defaults: FeatureBerry.flagDefaults)
         #expect(boardRead.codewords == ["prairie-bison"])
     }
@@ -213,6 +209,10 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
             FeatureBerryRemoteAppConfiguration.self, from: data)
         #expect(configuration.appShortName == "Walkies")
         #expect(configuration.releaseCodeword == "release-v2")
+        let keyOnly = try JSONDecoder().decode(
+            FeatureBerryRemoteAppConfiguration.self, from: Data(#"{"releaseCodeword":"release-v2"}"#.utf8))
+        #expect(keyOnly.appShortName == nil)
+        #expect(keyOnly.releaseCodeword == "release-v2")
     }
 
     @Test func loadFlagsWaitsForServerAndPersistsTheMap() async throws {
@@ -365,22 +365,22 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         FeatureBerry.flagDefaults = defaults
         FeatureBerry.flags = [:]
         FeatureBerry.client = FeatureBerryFeatureClient(
-            apiKey: "sdk-key", appShortName: "app", baseURL: url)
+            apiKey: "sdk-key", baseURL: url)
         FeatureBerry.cacheHorizon(.testing, for: "prairie-bison")
         FeatureBerry.cacheHorizon(.testing, for: "second-bison")
         FeatureBerry.userIsTesting = true
 
         #expect(FeatureBerry.Feature("prairie-bison").LiveOrUserIsTesting)
         #expect(!FeatureBerry.isLocallyReached(
-            appShortName: "app", baseURL: url, codeword: "prairie-bison"))
+            appIdentifier: "sdk-key", baseURL: url, codeword: "prairie-bison"))
         #expect(!FeatureBerry.isLocallyReached(
-            appShortName: "app", baseURL: url, codeword: "second-bison"))
+            appIdentifier: "sdk-key", baseURL: url, codeword: "second-bison"))
 
         #expect(FeatureBerry.Feature("prairie-bison").Testing)
         #expect(FeatureBerry.isLocallyReached(
-            appShortName: "app", baseURL: url, codeword: "prairie-bison"))
+            appIdentifier: "sdk-key", baseURL: url, codeword: "prairie-bison"))
         #expect(!FeatureBerry.isLocallyReached(
-            appShortName: "app", baseURL: url, codeword: "second-bison"))
+            appIdentifier: "sdk-key", baseURL: url, codeword: "second-bison"))
     }
 
     @Test func locallyReachedFlagsAreScopedToAppAndServer() throws {
@@ -390,11 +390,11 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         FeatureBerry.locallyReachedCodewords = []
         defer { FeatureBerry.locallyReachedCodewords = previous }
 
-        FeatureBerry.markLocallyReached(appShortName: "app", baseURL: url, codeword: "prairie-bison")
+        FeatureBerry.markLocallyReached(appIdentifier: "app", baseURL: url, codeword: "prairie-bison")
 
-        #expect(FeatureBerry.isLocallyReached(appShortName: "app", baseURL: url, codeword: "prairie-bison"))
-        #expect(!FeatureBerry.isLocallyReached(appShortName: "other", baseURL: url, codeword: "prairie-bison"))
-        #expect(!FeatureBerry.isLocallyReached(appShortName: "app", baseURL: otherURL, codeword: "prairie-bison"))
+        #expect(FeatureBerry.isLocallyReached(appIdentifier: "app", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(appIdentifier: "other", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(appIdentifier: "app", baseURL: otherURL, codeword: "prairie-bison"))
     }
 
     @Test func liveOrUserIsTestingFlagsPassForLiveOrOptedInTestingFeatures() {

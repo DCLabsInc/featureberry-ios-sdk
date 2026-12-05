@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct WhatsNewAPITests {
     private let client = WhatsNewClient(
-        apiKey: "client-key", appShortName: "Dog & Walk",
+        apiKey: "client-key",
         baseURL: URL(string: "https://portal.featureberry.com")!)
 
     @Test func releaseRequestUsesHeaderAndEncodedCodeword() throws {
@@ -24,6 +24,15 @@ import Testing
         ]) == "New in v2.3")
         #expect(whatsNewSettingsTitle(from: ["CFBundleShortVersionString": "  "]) == "What's New")
         #expect(whatsNewSettingsTitle(from: nil) == "What's New")
+    }
+
+    @Test func releaseRequestWithoutCodewordUsesOnlyAPIKeyHeader() throws {
+        let request = try client.releaseRequest()
+        let components = try #require(request.url.flatMap {
+            URLComponents(url: $0, resolvingAgainstBaseURL: false)
+        })
+        #expect(components.queryItems == nil)
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "client-key")
     }
 
     @Test @MainActor func obsoleteAlwaysShowPreferenceDoesNotOverrideVersionChecks() {
@@ -50,19 +59,19 @@ import Testing
     }
     #endif
 
-    @Test func reviewsRequestUsesConfiguredAppAndHeader() throws {
+    @Test func reviewsRequestUsesAPIKeyAndNoAppNameQuery() throws {
         let request = try client.reviewsRequest()
         let components = try #require(request.url.flatMap {
             URLComponents(url: $0, resolvingAgainstBaseURL: false)
         })
         #expect(components.path == "/api/sdk/v1/reviews/showcased")
-        #expect(components.queryItems == [URLQueryItem(name: "appShortName", value: "Dog & Walk")])
+        #expect(components.queryItems == nil)
         #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "client-key")
     }
 
     @Test func requestsRejectHttp() {
         let insecure = WhatsNewClient(
-            apiKey: "client-key", appShortName: "Dog",
+            apiKey: "client-key",
             baseURL: URL(string: "http://example.com")!)
         #expect(throws: FeatureBerryError.invalidURL) { try insecure.releaseRequest(codeword: "release") }
         #expect(throws: FeatureBerryError.invalidURL) { try insecure.reviewsRequest() }
@@ -83,7 +92,7 @@ import Testing
 
     @Test func decodesShowcasedReviewsAndEmptyResults() throws {
         let data = Data(#"""
-        {"appShortName":"Dog","reviews":[
+        {"reviews":[
           {"id":42,"title":"Great","author":"A","rating":5,"reviewText":"Nice",
            "developerReply":null,"submittedAt":"2026-11-05T14:30:00Z","repliedAt":null}
         ]}
@@ -92,7 +101,7 @@ import Testing
         #expect(response.reviews.first?.id == 42)
         #expect(response.reviews.first?.rating == 5)
         let empty = try JSONDecoder().decode(
-            ShowcasedReviews.self, from: Data(#"{"appShortName":"Dog","reviews":[]}"#.utf8))
+            ShowcasedReviews.self, from: Data(#"{"reviews":[]}"#.utf8))
         #expect(empty.reviews.isEmpty)
     }
 }

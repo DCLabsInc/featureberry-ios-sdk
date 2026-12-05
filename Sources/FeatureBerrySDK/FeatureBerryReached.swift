@@ -21,19 +21,19 @@ extension FeatureBerry {
         guard !codeword.isEmpty else { return }
 
         if let client {
-            markLocallyReached(appShortName: client.appShortName, baseURL: client.baseURL, codeword: codeword)
+            markLocallyReached(appIdentifier: client.apiKey, baseURL: client.baseURL, codeword: codeword)
         }
         NotificationCenter.default.post(name: featureReachedNotification, object: codeword)
 
         guard let client, let flagClient else { return }
 
-        guard let identity = try? FeatureBerryIdentity.current(appShortName: client.appShortName) else { return }
+        guard let identity = try? FeatureBerryIdentity.current() else { return }
 
         let reached = ReachedFeatures(
-            appShortName: client.appShortName, baseURL: client.baseURL, vendorId: identity.vendorId,
+            appIdentifier: client.apiKey, baseURL: client.baseURL, vendorId: identity.vendorId,
             defaults: flagDefaults)
         let synced = ReachedFeatures(
-            appShortName: client.appShortName, baseURL: client.baseURL, vendorId: identity.vendorId,
+            appIdentifier: client.apiKey, baseURL: client.baseURL, vendorId: identity.vendorId,
             defaults: flagDefaults, namespace: "featureberry.reachedSynced")
         if !reached.codewords.contains(codeword) {
             reached.setReached(true, for: codeword)

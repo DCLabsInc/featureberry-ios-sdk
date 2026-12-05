@@ -93,35 +93,27 @@ struct FeatureBerryFlagsResponse: Decodable, Sendable {
 
 struct FeatureBerryFeatureClient: Sendable {
     let apiKey: String
-    let appShortName: String
     let baseURL: URL
     private let session: URLSession
 
     init(
         apiKey: String,
-        appShortName: String? = nil,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         session: URLSession = .shared
     ) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.appShortName = appShortName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.baseURL = baseURL
         self.session = session
     }
 
     func makeHorizonRequest(codeword: String) throws -> URLRequest {
         try makeRequest(path: "/api/sdk/feature/horizon", query: [
-            URLQueryItem(name: "codeword", value: codeword),
-            URLQueryItem(name: "apiKey", value: apiKey)
+            URLQueryItem(name: "codeword", value: codeword)
         ])
     }
 
     func makeFeaturesRequest() throws -> URLRequest {
-        var query = [URLQueryItem(name: "apiKey", value: apiKey)]
-        if !appShortName.isEmpty {
-            query.append(URLQueryItem(name: "appShortName", value: appShortName))
-        }
-        return try makeRequest(path: "/api/sdk/app/features", query: query)
+        try makeRequest(path: "/api/sdk/app/features", query: [])
     }
 
     func fetchConfiguration() async throws -> FeatureBerryRemoteAppConfiguration {
@@ -131,7 +123,6 @@ struct FeatureBerryFeatureClient: Sendable {
         let build = (infoDictionary?["CFBundleVersion"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         var request = try makeRequest(path: "/api/sdk/v1/configuration", query: [])
-        request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
         if let version, !version.isEmpty { request.setValue(version, forHTTPHeaderField: "X-App-Version") }
         if let build, !build.isEmpty { request.setValue(build, forHTTPHeaderField: "X-App-Build") }
         let (data, response) = try await session.data(for: request)
@@ -195,11 +186,12 @@ struct FeatureBerryFeatureClient: Sendable {
             throw FeatureBerryError.invalidURL
         }
         components.path = path
-        components.queryItems = query
+        components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { throw FeatureBerryError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
         return request
     }
 
@@ -211,7 +203,7 @@ struct FeatureBerryFeatureClient: Sendable {
 }
 
 struct FeatureBerryRemoteAppConfiguration: Decodable, Sendable {
-    let appShortName: String
+    let appShortName: String?
     let releaseCodeword: String?
 }
 
@@ -257,14 +249,14 @@ public enum FeatureBerry {
     private static var appConfigurationTask: Task<FeatureBerryRemoteAppConfiguration, Error>?
     static var resolvedReleaseCodeword: String?
 
-    static func isLocallyReached(appShortName: String, baseURL: URL, codeword: String) -> Bool {
-        let scope = [appShortName, baseURL.absoluteString, codeword]
+    static func isLocallyReached(appIdentifier: String, baseURL: URL, codeword: String) -> Bool {
+        let scope = [appIdentifier, baseURL.absoluteString, codeword]
         let key = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? codeword
         return locallyReachedCodewords.contains(key)
     }
 
-    static func markLocallyReached(appShortName: String, baseURL: URL, codeword: String) {
-        let scope = [appShortName, baseURL.absoluteString, codeword]
+    static func markLocallyReached(appIdentifier: String, baseURL: URL, codeword: String) {
+        let scope = [appIdentifier, baseURL.absoluteString, codeword]
         let key = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? codeword
         locallyReachedCodewords.insert(key)
     }
@@ -299,7 +291,7 @@ public enum FeatureBerry {
     public static func setUserIsTesting(_ enabled: Bool) async -> Bool {
         if enabled && !userIsTesting {
             do {
-                guard try await FeatureBerryIdentity.acceptedIdentity(appShortName: client?.appShortName) != nil else {
+                guard try await FeatureBerryIdentity.acceptedIdentity() != nil else {
                     return userIsTesting
                 }
             } catch {
@@ -310,29 +302,18 @@ public enum FeatureBerry {
         return userIsTesting
     }
 
-    /// Configure feature flags with the app's SDK API key and FeatureBerry short name.
+    /// Configure feature flags with the app's SDK API key.
     /// The full flag map is prefetched and persisted to the configured app group.
     public static func configure(
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         appGroupID: String? = nil
     ) {
-        configureSDK(apiKey: apiKey, appShortName: nil, baseURL: baseURL, appGroupID: appGroupID)
-    }
-
-    @available(*, deprecated, message: "Pass only apiKey; appShortName is resolved by the SDK configuration API.")
-    public static func configure(
-        apiKey: String,
-        appShortName: String,
-        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
-        appGroupID: String? = nil
-    ) {
-        configureSDK(apiKey: apiKey, appShortName: appShortName, baseURL: baseURL, appGroupID: appGroupID)
+        configureSDK(apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID)
     }
 
     private static func configureSDK(
         apiKey: String,
-        appShortName: String?,
         baseURL: URL,
         appGroupID: String?
     ) {
@@ -347,34 +328,45 @@ public enum FeatureBerry {
         resolvedReleaseCodeword = nil
         flagsLoadGeneration += 1
         flagsLoadError = nil
-        client = FeatureBerryFeatureClient(apiKey: apiKey, appShortName: appShortName, baseURL: baseURL)
+        client = FeatureBerryFeatureClient(apiKey: apiKey, baseURL: baseURL)
         flagClient = FeatureBerryClient(configuration: FeatureBerryConfiguration(
-            apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID, appShortName: appShortName))
+            apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID))
         configureFlagStorage(appGroupID: appGroupID)
         NotificationCenter.default.post(name: configurationChangedNotification, object: nil)
-        if appShortName == nil {
-            let featureClient = client
-            appConfigurationTask = Task {
-                guard let featureClient else { throw FeatureBerryError.featureFlagsNotConfigured }
-                let configuration = try await featureClient.fetchConfiguration()
-                let trimmedName = configuration.appShortName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmedName.isEmpty else { throw FeatureBerryError.featureFlagsNotConfigured }
-                client = FeatureBerryFeatureClient(apiKey: apiKey, appShortName: trimmedName, baseURL: baseURL)
-                var flagConfiguration = FeatureBerryConfiguration(
-                    apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID, appShortName: trimmedName)
-                flagClient = FeatureBerryClient(configuration: flagConfiguration)
-                return configuration
-            }
+        let featureClient = client
+        appConfigurationTask = Task {
+            guard let featureClient else { throw FeatureBerryError.featureFlagsNotConfigured }
+            return try await featureClient.fetchConfiguration()
         }
         Task { try? await refreshFeatures() }
         Task { await loadFlags() }
     }
 
-    private static func resolveAppConfigurationIfNeeded() async throws {
-        guard let task = appConfigurationTask else { return }
-        let configuration = try await task.value
-        let releaseCodeword = configuration.releaseCodeword?.trimmingCharacters(in: .whitespacesAndNewlines)
-        resolvedReleaseCodeword = releaseCodeword?.isEmpty == false ? releaseCodeword : nil
+    @available(*, deprecated, message: "The API key identifies the app; omit appShortName.")
+    public static func configure(
+        apiKey: String,
+        appShortName: String,
+        baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
+        appGroupID: String? = nil
+    ) {
+        configure(apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID)
+    }
+
+    static func resolveAppConfigurationIfNeeded() async throws {
+        if appConfigurationTask == nil, let client {
+            appConfigurationTask = Task { try await client.fetchConfiguration() }
+        }
+        guard let task = appConfigurationTask else { throw FeatureBerryError.featureFlagsNotConfigured }
+        let generation = flagsLoadGeneration
+        do {
+            let configuration = try await task.value
+            guard generation == flagsLoadGeneration else { return }
+            let releaseCodeword = configuration.releaseCodeword?.trimmingCharacters(in: .whitespacesAndNewlines)
+            resolvedReleaseCodeword = releaseCodeword?.isEmpty == false ? releaseCodeword : nil
+        } catch {
+            if generation == flagsLoadGeneration { appConfigurationTask = nil }
+            throw error
+        }
     }
 
     /// Returns a synchronous flag handle. Missing statuses evaluate to `false`.
@@ -385,10 +377,6 @@ public enum FeatureBerry {
     /// Fetches the app's complete flag map. On failure, the cached map remains available and
     /// `flagsLoadError` contains the error.
     public static func loadFlags() async {
-        do { try await resolveAppConfigurationIfNeeded() } catch {
-            flagsLoadError = error
-            return
-        }
         guard let flagClient else {
             flagsLoadError = FeatureBerryError.featureFlagsNotConfigured
             return
@@ -461,7 +449,6 @@ public enum FeatureBerry {
     /// Fetches the app's feature list, using its 12-minute cache unless forced.
     @discardableResult
     public static func refreshFeatures(force: Bool = false) async throws -> [FeatureBerryAppFeature] {
-        try await resolveAppConfigurationIfNeeded()
         if !force, let features, Date().timeIntervalSince(features.fetchedAt) < featuresCacheDuration {
             return features.value
         }

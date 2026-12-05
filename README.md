@@ -136,8 +136,8 @@ FeatureBerryFeatureBoardButton(
 ```
 
 Here `self` is a `UIViewController`, and `apiKey` is your public SDK API key.
-Provide the public SDK API key generated for your app. Never include a privileged
-server secret in an iOS app. The board fetches roadmap features from the SDK API,
+The API key identifies the app; the SDK does not need an app short name. Never
+include a privileged server secret in an iOS app. The board fetches roadmap features from the SDK API,
 then submits votes to `/api/sdk/v1/feature-votes` and suggestions to
 `/api/sdk/v1/feature-suggestions`. Both include the full device vendor ID and
 tester name and receive the public SDK key in the `X-Api-Key` header.
@@ -235,22 +235,22 @@ Behavior:
 ### Required vendor identity API changes
 
 The backend must implement these changes; the SDK does not implement the
-server. Use HTTPS and the public `X-Api-Key` header, except for roadmap requests,
-which send the public key in the `apiKey` query parameter. JSON fields use camelCase.
+server. Use HTTPS and the public `X-Api-Key` header for every request. Resolve
+the app from that API key; SDK requests do not send an app short name. JSON fields use camelCase.
 Identity-bearing requests do not follow redirects, so configure the final HTTPS
 API host directly. The SDK no longer uses `/api/sdk/v1/auth/apple`, bearer
 sessions, or email. The public `FeatureBerryFeatureSuggestion` initializer now
-takes `vendorId` and `testerName` instead of `email`; update existing call sites.
+takes `title` and optional `description`; update existing call sites.
 
 | Method and path | Request and required response |
 | --- | --- |
-| `GET /api/sdk/roadmap/features?apiKey=...` | The interactive board and settings counts send `X-FeatureBerry-Vendor-Id` and `X-FeatureBerry-Tester-Name`. Each feature may include `unreadAdminCommentCount` and `attachments`. Count-only callers that do not send an identity must return zero for identity-specific unread counts. |
-| `POST /api/sdk/v1/feature-votes` | `{ "codeword": "..." }`; send `X-FeatureBerry-Vendor-Id` and optional `X-FeatureBerry-Tester-Name`; return 2xx. |
-| `POST /api/sdk/v1/submissions/features` | `{ "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers; return 2xx. |
-| `POST /api/sdk/v1/submissions/bugs` | `{ "title": "...", "description": "..." }`; description is optional. Send vendor and optional tester identity headers. Return `{ "id": 42 }` (or `{ "bugId": 42 }` / `{ "featureId": 42 }`) when the SDK should attach a video. |
+| `GET /api/sdk/roadmap/features` | The interactive board and settings counts send `X-Api-Key`, `X-FeatureBerry-Vendor-Id`, and `X-FeatureBerry-Tester-Name`. Each feature may include `unreadAdminCommentCount` and `attachments`. Count-only callers that do not send an identity must return zero for identity-specific unread counts. |
+| `POST /api/sdk/v1/feature-votes` | `{ "codeword": "..." }`; send `X-Api-Key`, `X-FeatureBerry-Vendor-Id` and optional `X-FeatureBerry-Tester-Name`; return 2xx. |
+| `POST /api/sdk/v1/submissions/features` | `{ "title": "...", "description": "..." }`; description is optional. Send `X-Api-Key`, vendor and optional tester identity headers; return 2xx. |
+| `POST /api/sdk/v1/submissions/bugs` | `{ "title": "...", "description": "..." }`; description is optional. Send `X-Api-Key`, vendor and optional tester identity headers. Return `{ "id": 42 }` (or `{ "bugId": 42 }` / `{ "featureId": 42 }`) when the SDK should attach a video. |
 | `POST /api/sdk/v1/bugs/{id}/video` | Multipart form data with a `video` field containing the MP4 recording. Send `X-Api-Key`, the vendor identity headers, and return 2xx. |
 | `POST /api/sdk/v1/tests/results` | `{ "codeword": "...", "vendorId": "...", "testerName": "...", "outcome": "pass", "feedback": "..." }`; outcome is optional and must be `pass` or `fail`; feedback is required for fail. Return `{ "testRecordId": 123 }`. |
-| `GET /api/sdk/v1/bugs` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1, "attachments": [] }] }`, including any available roadmap detail fields. Filter by app and vendor ID. |
+| `GET /api/sdk/v1/bugs` | With the identity headers below, return `{ "bugs": [{ "id": 42, "title": "...", "isBug": true, "unreadAdminCommentCount": 1, "attachments": [] }] }`, including any available roadmap detail fields. Filter by API key and vendor ID. |
 | `GET /api/sdk/v1/features/{id}/comments` | With identity headers, return `{ "comments": [{ "id": 8, "body": "...", "authorDisplayName": "...", "authorRole": "Admin", "createdAt": "2026-12-01T10:00:00Z" }] }` in chronological order. |
 | `POST /api/sdk/v1/features/{id}/comments` | With identity headers, accept `{ "body": "..." }`; return 2xx. |
 | `POST /api/sdk/v1/features/{id}/comments/read` | With identity headers, accept `{ "lastAdminCommentId": 8 }`; persist a read marker for the app and vendor ID without marking later comments read. |
@@ -259,7 +259,7 @@ Bug and comment requests carry the full ID in `X-FeatureBerry-Vendor-Id` and
 the current alias in `X-FeatureBerry-Tester-Name`. Treat the alias as display
 metadata, not a unique identifier; it can change or collide. Determine admin
 roles through the server's own admin authentication, not client-supplied names.
-Keep bug reports out of the public roadmap and filter bug threads by app and
+Keep bug reports out of the public roadmap and filter bug threads by API key and
 vendor ID. Store unread markers on the server keyed by that same device ID.
 
 Attachments use this optional shape:
@@ -299,12 +299,15 @@ host app's privacy disclosures for transmitting the vendor ID.
 
 ## Feature flags and testing mode
 
-Configure feature flags once during startup with your SDK API key. The SDK sends the app version/build
-to `GET /api/sdk/v1/configuration`, resolves the app short name and optional release codeword, then
-prefetches all feature statuses from `/api/sdk/v1/flags` and caches
-them in memory. Pass your app group identifier to share the cache across launches
-and app extensions. Call `await FeatureBerry.loadFlags()` when startup must wait
-for the latest server values; a failed fetch leaves the cached map available.
+Configure feature flags once during startup with your SDK API key. The SDK
+also sends the app version and build to `GET /api/sdk/v1/configuration` to
+resolve an optional release codeword for What's New. It prefetches all feature
+statuses from `/api/sdk/v1/flags` and caches
+them in memory. `appGroupID` is optional: set it only when the app and its
+extensions need to share cached flags and testing mode. Otherwise omit it; the SDK
+uses standard defaults, which persist across launches. Call
+`await FeatureBerry.loadFlags()` when startup must wait for the latest server
+values; a failed fetch leaves the cached map available.
 Individual Horizon requests still use a seven-minute cache, and the app feature
 list is cached for twelve minutes.
 
@@ -320,9 +323,7 @@ struct MyApp: App {
         guard let apiKey = FeatureBerryAppConfiguration.apiKey() else {
             fatalError("Missing SDKAPIKey in Info.plist")
         }
-        FeatureBerry.configure(
-            apiKey: apiKey,
-            appGroupID: "group.com.yourcompany.yourapp")
+        FeatureBerry.configure(apiKey: apiKey)
     }
 
     var body: some Scene {
@@ -345,9 +346,7 @@ func application(
         print("Missing SDKAPIKey in Info.plist")
         return false
     }
-    FeatureBerry.configure(
-        apiKey: apiKey,
-        appGroupID: "group.com.yourcompany.yourapp")
+    FeatureBerry.configure(apiKey: apiKey)
     return true
 }
 ```

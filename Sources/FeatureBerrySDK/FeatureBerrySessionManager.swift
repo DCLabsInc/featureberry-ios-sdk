@@ -210,9 +210,9 @@ public final class FeatureBerrySessionManager: ObservableObject {
 
     // MARK: Session start
 
-    func recoverBoardSession(appShortName: String, apiKey: String, baseURL: URL) async {
+    func recoverBoardSession(appIdentifier: String, apiKey: String, baseURL: URL) async {
         guard !isActive, let context = CrashReporter.boardContext,
-              context.appShortName == appShortName, context.baseURL == baseURL,
+              context.appIdentifier == appIdentifier, context.baseURL == baseURL,
               let recovery = CrashReporter.recoverBoardSession() else { return }
         boardContext = context
         boardClient = FeatureBerryClient(configuration: .init(apiKey: apiKey, baseURL: baseURL))
@@ -322,12 +322,11 @@ public final class FeatureBerrySessionManager: ObservableObject {
         let size = pendingVideoURL.map(RecordingLimits.fileSize(at:)) ?? 0
         let tooLarge = RecordingLimits.exceedsUploadLimit(fileSize: size)
         if context.testRecordId == nil {
-            let identity = try FeatureBerryIdentity.current(appShortName: context.appShortName)
+            let identity = try FeatureBerryIdentity.current()
             let telemetry = await FeatureBerryDeviceTelemetry.collect()
             let data = try await client.send(request: client.makeResultRequest(
                 context.result(identity: identity),
-                telemetry: telemetry,
-                appShortName: FeatureBerry.client?.appShortName))
+                telemetry: telemetry))
             context.testRecordId = try JSONDecoder().decode(FeatureBerryClient.TestResultResponse.self, from: data).testRecordId
             boardContext = context
             CrashReporter.updateBoardContext(context)
@@ -358,9 +357,9 @@ public final class FeatureBerrySessionManager: ObservableObject {
         }
         boardSubmitting = true
         defer { boardSubmitting = false }
-        let identity = try FeatureBerryIdentity.current(appShortName: context.appShortName)
+        let identity = try FeatureBerryIdentity.current()
         let configuration = FeatureBoardConfiguration(
-            appShortName: context.appShortName, apiKey: client.configuration.apiKey, baseURL: context.baseURL)
+            appIdentifier: context.appIdentifier, apiKey: client.configuration.apiKey, baseURL: context.baseURL)
         let bugID: Int
         if let existingID = context.bugRecordId {
             bugID = existingID
@@ -553,8 +552,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
         guard let test = currentTest else { return }
         let view = ChecklistMenuView(test: test, sessionManager: self, initialFeedback: initialFeedback) { [weak self] outcome, feedback, checkedItems in
             guard let self, let configuration = self.configuration else { return }
-            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
-                appShortName: FeatureBerry.client?.appShortName) else {
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity() else {
                 throw FeatureBerryIdentityError.nameDeclined
             }
             let result = FeatureBerryTestResult(
@@ -564,8 +562,7 @@ public final class FeatureBerrySessionManager: ObservableObject {
                 testerName: identity.testerName,
                 outcome: outcome,
                 feedback: feedback,
-                checkedItems: checkedItems,
-                appShortName: FeatureBerry.client?.appShortName)
+                checkedItems: checkedItems)
             try await self.submit(result)
         }
         let host = UIHostingController(rootView: view)

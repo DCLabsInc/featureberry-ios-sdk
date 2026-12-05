@@ -92,8 +92,7 @@ struct FeatureBoardDiscussionClient: Sendable {
 
     func fetchBugs(identity: FeatureBerryUserIdentity) async throws -> [FeatureBoardBug] {
         let data = try await send(
-            path: "/api/sdk/v1/bugs", method: "GET",
-            query: [], identity: identity)
+            path: "/api/sdk/v1/bugs", method: "GET", identity: identity)
         return try JSONDecoder().decode(BugResponse.self, from: data).bugs
     }
 
@@ -129,8 +128,7 @@ struct FeatureBoardDiscussionClient: Sendable {
 
     func fetchComments(featureID: Int, identity: FeatureBerryUserIdentity) async throws -> [FeatureBoardComment] {
         let data = try await send(
-            path: "/api/sdk/v1/features/\(featureID)/comments", method: "GET",
-            query: [], identity: identity)
+            path: "/api/sdk/v1/features/\(featureID)/comments", method: "GET", identity: identity)
         return try JSONDecoder().decode(CommentResponse.self, from: data).comments
     }
 
@@ -149,7 +147,7 @@ struct FeatureBoardDiscussionClient: Sendable {
     }
 
     private func send(
-        path: String, method: String, query: [URLQueryItem] = [], body: Data? = nil,
+        path: String, method: String, body: Data? = nil,
         identity: FeatureBerryUserIdentity
     ) async throws -> Data {
         guard !configuration.apiKey.isEmpty,
@@ -163,7 +161,7 @@ struct FeatureBoardDiscussionClient: Sendable {
             throw FeatureBerryError.invalidURL
         }
         components.path = path
-        components.queryItems = query.isEmpty ? nil : query
+        components.query = nil
         guard let url = components.url else { throw FeatureBerryError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = method

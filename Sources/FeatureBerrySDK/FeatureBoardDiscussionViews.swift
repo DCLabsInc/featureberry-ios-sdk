@@ -106,7 +106,7 @@ struct FeatureBoardBugReportsView: View {
             .navigationDestination(item: $selectedBugID) { id in
                 if let bug = bugs.first(where: { $0.id == id }) {
                     FeatureBoardDetail(
-                        feature: bug.feature, appShortName: configuration.appShortName,
+                        feature: bug.feature, appIdentifier: configuration.appIdentifier,
                         apiKey: configuration.apiKey, baseURL: configuration.baseURL,
                         hasReached: false, onRecordingStarted: {}, onTested: { _, _ in })
                 }
@@ -114,7 +114,7 @@ struct FeatureBoardBugReportsView: View {
         }
         .task {
             await FeatureBerrySessionManager.shared.recoverBoardSession(
-                appShortName: configuration.appShortName, apiKey: configuration.apiKey,
+                appIdentifier: configuration.appIdentifier, apiKey: configuration.apiKey,
                 baseURL: configuration.baseURL)
             if FeatureBerrySessionManager.shared.boardAwaitingFeedback,
                FeatureBerrySessionManager.shared.boardContext?.isBugReport == true {
@@ -151,8 +151,7 @@ struct FeatureBoardBugReportsView: View {
     /// Makes sure the user has accepted a tester name before the bug form opens.
     private func startNewBug() async {
         do {
-            guard try await FeatureBerryIdentity.acceptedIdentity(
-                appShortName: configuration.appShortName) != nil else { return }
+            guard try await FeatureBerryIdentity.acceptedIdentity() != nil else { return }
             showingNewBug = true
         } catch {
             message = error.localizedDescription
@@ -174,7 +173,7 @@ struct FeatureBoardBugReportsView: View {
         isLoading = true
         defer { if generation == requestGeneration { isLoading = false } }
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: configuration.appShortName)
+            let identity = try FeatureBerryIdentity.current()
             // Public bugs come from the roadmap; /v1/bugs adds the user's private bugs and unread counts.
             // Its failure (for example a 404 on servers without it) only matters if the roadmap also fails.
             async let roadmap = try? FeatureBoardClient(configuration: configuration).fetchFeatures(identity: identity)
@@ -313,8 +312,7 @@ private struct FeatureBoardNewBugView: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
-                appShortName: configuration.appShortName) else { return }
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity() else { return }
             let submittedDescription = trimmedDescription.isEmpty ? nil : trimmedDescription
             let createdID: Int?
             if hasRecording {
@@ -340,10 +338,9 @@ private struct FeatureBoardNewBugView: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
-                appShortName: configuration.appShortName) else { return }
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity() else { return }
             let context = BoardRecordingContext(
-                appShortName: configuration.appShortName,
+                appIdentifier: configuration.appIdentifier,
                 baseURL: configuration.baseURL,
                 codeword: "",
                 email: "",
@@ -408,7 +405,7 @@ struct FeatureBoardCommentsSection: View {
         isLoading = true
         defer { if generation == requestGeneration { isLoading = false } }
         do {
-            let identity = try FeatureBerryIdentity.current(appShortName: configuration.appShortName)
+            let identity = try FeatureBerryIdentity.current()
             let client = FeatureBoardDiscussionClient(configuration: configuration)
             let values = try await client.fetchComments(featureID: featureID, identity: identity)
             guard !Task.isCancelled, generation == requestGeneration else { return }
@@ -433,8 +430,7 @@ struct FeatureBoardCommentsSection: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            guard let identity = try await FeatureBerryIdentity.acceptedIdentity(
-                appShortName: configuration.appShortName) else { return }
+            guard let identity = try await FeatureBerryIdentity.acceptedIdentity() else { return }
             try await FeatureBoardDiscussionClient(configuration: configuration)
                 .submitComment(featureID: featureID, body: body, identity: identity)
             comment = ""
