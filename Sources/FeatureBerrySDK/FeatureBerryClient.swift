@@ -13,15 +13,18 @@ public struct FeatureBerryConfiguration: Sendable {
     public var baseURL: URL
     /// App Group used to share cached flags and testing mode with app extensions. Nil uses standard defaults.
     public var appGroupID: String?
+    public var appShortName: String?
 
     public init(
         apiKey: String,
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
-        appGroupID: String? = nil
+        appGroupID: String? = nil,
+        appShortName: String? = nil
     ) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.baseURL = baseURL
         self.appGroupID = appGroupID
+        self.appShortName = appShortName
     }
 }
 

@@ -66,7 +66,7 @@ For a complete native SwiftUI settings section, configure `FeatureBerry` at
 startup as shown below, then add this single line inside a `Form` or `List`:
 
 ```swift
-FeatureBoardSettingsSection(title: "Feedback", releaseCodeword: "YOUR_RELEASE_CODEWORD")
+FeatureBoardSettingsSection(title: "Feedback")
 ```
 
 The title defaults to `"XXX"`. The section opens the Open and Testing board
@@ -77,10 +77,8 @@ Count-loading errors are shown in the section and available through
 `FeatureBoardSDK.shared.errorMessage`. The testing row follows the persisted
 `FeatureBerry.userIsTesting` setting. `FeatureBoardSDK.shared.isTestMode` reads
 and updates the same setting. **New in v[version]** opens the same What's New
-release and reviews flow as `CheckWhatsNew`. Pass the current release codeword as
-shown, or omit it if `CheckWhatsNew(releaseCodeword:)` is called after configuration
-on each app launch. An explicit codeword takes precedence. If neither is available,
-the row shows an error instead of loading an unrelated release. The version comes
+release and reviews flow as `CheckWhatsNew()`. The SDK key identifies the app and
+published release. The version comes
 from `CFBundleShortVersionString`; if missing, the row says **What's New**.
 
 By default each row opens its page in a sheet. If your settings screen is inside a
@@ -106,10 +104,10 @@ Form {
 
 Omitted colors keep the system defaults; chevrons default to the system's light
 tertiary label color. The section shows rows for bugs, feature requests, testing
-and **New in v[version]**, with "Powered by 🍓FeatureBerry" underneath.
+and **New in v[version]**, with "Powered by FeatureBerry" underneath.
 Report a bug opens the device's bug list. An unread admin-comment count
 appears in red on the Report a bug, Feature requests, and Try experimental features
-rows. Open an item to see its details and comments, or tap **New Bug**
+rows. Open a bug or feature request to see its details and comments, or tap **New Bug**
 to submit a report with an optional screen recording. The backend filters bug
 reports by vendor ID; this is not
 secure authentication, as explained below. Open feature-request details also
@@ -167,6 +165,8 @@ submission completes, reopen the same board after relaunch to recover the pendin
 recording and, after a crash, its crash log. Pending board recordings must be
 resolved before starting another test session. Existing pending recordings can
 still be submitted even if they were created before reached tracking. The board
+retains submitted Experimental feature feedback on this device and shows it
+again when the feature detail is reopened.
 footer shows "Voting as" (feature requests), or "Try as" / "Trying as" (testing) with the
 tester name, and controls `FeatureBerry.userIsTesting`; the
 What's New testing toggle updates the same setting. No name is assigned or shown
@@ -194,10 +194,14 @@ if FeatureBerry.Feature("timber-bamboo").Testing {
 `.Testing` passes only when the feature's status is Testing and the user is in testing
 mode. When it passes, evaluating it marks the feature as reached on the device, ticks
 it in the Testing list, and reports it once to the API below. A failed report is retried
-on the next launch. Enabling testing mode reports all currently Testing feature
-codewords, so a reached record is created with the accepted tester name even before
-each flag is evaluated. `.LiveOrUserIsTesting` remains available for code that should pass
+on the next launch. `.LiveOrUserIsTesting` remains available for code that should pass
 for shipped features or opted-in testing features.
+No extra host-app call is needed after `.Testing`: `codeword` must match the Experimental
+feature returned by `/api/sdk/v1/features`, and the tester must have testing mode enabled.
+Reached tracking does not require the tester name to have been accepted: the checkbox
+ticks immediately on the device, while the reached API call waits until the tester accepts
+a name. Only `.Testing` evaluation marks a feature reached; enabling testing mode or
+loading/refetching flags does not mark any feature reached.
 
 **Backend spec: `POST /api/sdk/v1/tests/reached`**
 
@@ -296,7 +300,9 @@ host app's privacy disclosures for transmitting the vendor ID.
 ## Feature flags and testing mode
 
 Configure feature flags once during startup with your SDK API key. The SDK
-prefetches all feature statuses from `/api/sdk/v1/flags` and caches
+also sends the app version and build to `GET /api/sdk/v1/configuration` to
+resolve an optional release codeword for What's New. It prefetches all feature
+statuses from `/api/sdk/v1/flags` and caches
 them in memory. `appGroupID` is optional: set it only when the app and its
 extensions need to share cached flags and testing mode. Otherwise omit it; the SDK
 uses standard defaults, which persist across launches. Call
@@ -451,7 +457,7 @@ feature list.
 
 ### What's New
 
-After configuring feature flags, call `FeatureBerry.CheckWhatsNew(releaseCodeword:)`
+After configuring feature flags, call `FeatureBerry.CheckWhatsNew()`
 on the main actor. The SDK fetches the published release and presents its shipped
 and testing features, including a testing-mode toggle. Continue opens showcased
 reviews and offers an App Store review request; Apple decides whether to show the
@@ -463,7 +469,7 @@ review prompt. No test session or screen recording starts automatically.
 override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
 
-    FeatureBerry.CheckWhatsNew(releaseCodeword: "YOUR_RELEASE_CODEWORD")
+    FeatureBerry.CheckWhatsNew()
 }
 ```
 
@@ -474,14 +480,14 @@ struct WhatsNewHost: View {
     var body: some View {
         Text("Welcome")
             .onAppear {
-                FeatureBerry.CheckWhatsNew(releaseCodeword: "YOUR_RELEASE_CODEWORD")
+                FeatureBerry.CheckWhatsNew()
             }
     }
 }
 ```
 
 Set `ShowWhatsNewAlways` to the integer `1` in the host app's Info.plist to show
-the What's New sheet every time `CheckWhatsNew(releaseCodeword:)` is called,
+the What's New sheet every time `CheckWhatsNew()` is called,
 regardless of the app bundle version.
 
 The first call and changes to either `CFBundleShortVersionString` or
@@ -495,7 +501,7 @@ window and no other modal; it waits briefly for the UI to become ready.
 The endpoints `/api/sdk/v1/releases/whatsnew` and `/api/sdk/v1/reviews/showcased`
 must accept the app's non-admin SDK key. Never embed an owner/admin key.
 For a custom UI, the previous data-only check is now called
-`try await FeatureBerry.fetchWhatsNewData(releaseCodeword:)`; it retains its
+`try await FeatureBerry.fetchWhatsNewData()`; it retains its
 original feature-list and horizon behavior and has separate version tracking.
 Existing `try await FeatureBerry.CheckWhatsNew(...)` integrations should migrate
 to that method or remove their custom presentation and use the one-call flow.

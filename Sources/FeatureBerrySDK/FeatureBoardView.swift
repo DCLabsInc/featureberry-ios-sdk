@@ -292,10 +292,9 @@ public struct FeatureBoardSettingsSection: View {
         } header: {
             Text(title)
         } footer: {
-            Text("Powered by 🍓FeatureBerry")
+            PoweredByFeatureBerryView()
                 .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
@@ -547,8 +546,8 @@ public struct FeatureBerryFeatureBoardButton: View {
         title: String,
         initialTab: FeatureBerryFeatureBoardInitialTab
     ) {
-        self.appIdentifier = appIdentifier
-        self.apiKey = apiKey
+        self.appIdentifier = appIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.baseURL = baseURL
         self.title = title
         self.initialTab = initialTab
@@ -583,7 +582,8 @@ public enum FeatureBerryFeatureBoard {
     ) {
         let controller = UIHostingController(
             rootView: FeatureBoardView(
-                appIdentifier: apiKey, apiKey: apiKey, baseURL: baseURL, kind: initialTab.boardKind))
+                appIdentifier: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                apiKey: apiKey, baseURL: baseURL, kind: initialTab.boardKind))
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.large()]
@@ -817,6 +817,16 @@ private struct FeatureBoardView: View {
         .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.userIsTestingChangedNotification)) { _ in
             userIsTesting = FeatureBerry.userIsTesting
         }
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.featureReachedNotification)) { notification in
+            if let codeword = notification.object as? String {
+                reachedCodewords.insert(codeword.trimmingCharacters(in: .whitespacesAndNewlines))
+            } else {
+                loadIdentityAndProgress()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: FeatureBerry.flagsDidUpdate)) { _ in
+            loadIdentityAndProgress()
+        }
         .sheet(isPresented: $isShowingSuggestion) {
             suggestionForm
                 .presentationDetents([.medium, .large])
@@ -921,10 +931,21 @@ private struct FeatureBoardView: View {
     private func loadIdentityAndProgress() {
         do {
             let identity = try FeatureBerryIdentity.current()
-            let reached = ReachedFeatures(appIdentifier: appIdentifier, baseURL: baseURL, vendorId: identity.vendorId)
+            let reached = ReachedFeatures(
+                appIdentifier: appIdentifier, baseURL: baseURL, vendorId: identity.vendorId,
+                defaults: FeatureBerry.flagDefaults)
             let tested = TestedFeatures(appIdentifier: appIdentifier, baseURL: baseURL, vendorId: identity.vendorId)
-            try FeatureBoardProgressMigration.migrate(appIdentifier: appIdentifier, baseURL: baseURL, identity: identity)
+            try FeatureBoardProgressMigration.migrate(
+                appIdentifier: appIdentifier, baseURL: baseURL, identity: identity,
+                defaults: FeatureBerry.flagDefaults)
             reachedCodewords = reached.codewords
+            reachedCodewords.formUnion(response?.features.compactMap { feature in
+                let codeword = feature.codeword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return !codeword.isEmpty
+                    && FeatureBerry.isLocallyReached(
+                        appIdentifier: appIdentifier, baseURL: baseURL, codeword: codeword)
+                    ? codeword : nil
+            } ?? [])
             testedCodewords = tested.codewords
             testerName = identity.testerName
         } catch {
@@ -938,8 +959,7 @@ private struct FeatureBoardView: View {
         do {
             let identity = try FeatureBerryIdentity.current()
             response = try await client.fetchFeatures(identity: identity)
-            reachedCodewords = ReachedFeatures(
-                appIdentifier: appIdentifier, baseURL: baseURL, vendorId: identity.vendorId).codewords
+            loadIdentityAndProgress()
             if let response {
                 FeatureBoardSDK.shared.updateCounts(response, configuration: FeatureBoardConfiguration(
                     appIdentifier: appIdentifier, apiKey: apiKey, baseURL: baseURL))
@@ -1007,6 +1027,7 @@ struct FeatureBoardDetail: View {
     @State private var showRecordingConfirmation = false
     @State private var isRecoveringRecording = false
     @State private var isSubmitting = false
+    @State private var isFeedbackSubmitted = false
     @State private var message: String?
     @ObservedObject private var sessionManager = FeatureBerrySessionManager.shared
 
@@ -1048,7 +1069,7 @@ struct FeatureBoardDetail: View {
                 LabeledContent("Votes", value: String(feature.voteCount))
             }
             FeatureBoardMediaSection(attachments: feature.attachments, baseURL: baseURL)
-            if feature.id > 0 {
+            if feature.id > 0 && feature.boardTab != .testing {
                 FeatureBoardCommentsSection(
                     featureID: feature.id, isBug: feature.isBug,
                     configuration: FeatureBoardConfiguration(
@@ -1058,9 +1079,13 @@ struct FeatureBoardDetail: View {
                 Section("Feedback") {
                     TextField("Share your feedback", text: $feedback, axis: .vertical)
                         .lineLimit(4...8)
-                        .disabled(pendingRecording?.testRecordId != nil)
+                        .disabled(pendingRecording?.testRecordId != nil || isFeedbackSubmitted)
                     if pendingRecording?.testRecordId != nil {
                         Text("Feedback was submitted. Retry to finish uploading the video.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else if isFeedbackSubmitted {
+                        Text("Feedback submitted")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -1084,7 +1109,12 @@ struct FeatureBoardDetail: View {
                                     do {
                                         let identity = try FeatureBerryIdentity.current()
                                         onTested(codeword, vendorId ?? identity.vendorId)
-                                        feedback = ""
+                                        SubmittedFeatureFeedback(
+                                            appIdentifier: appIdentifier,
+                                            baseURL: baseURL,
+                                            vendorId: vendorId ?? identity.vendorId
+                                        ).setFeedback(feedback, for: codeword)
+                                        isFeedbackSubmitted = true
                                         message = "Your feedback was submitted without the video."
                                     } catch {
                                         message = error.localizedDescription
@@ -1112,6 +1142,7 @@ struct FeatureBoardDetail: View {
                             .foregroundStyle(.secondary)
                     }
                     Button {
+                        guard !isFeedbackSubmitted else { return }
                         if canSubmitFeedback {
                             Task { await submitFeedback() }
                         } else {
@@ -1120,7 +1151,7 @@ struct FeatureBoardDetail: View {
                     } label: {
                         Label("Submit feedback", systemImage: canSubmitFeedback ? "paperplane" : "lock")
                     }
-                        .disabled(codeword.isEmpty || isSubmitting)
+                        .disabled(codeword.isEmpty || isSubmitting || isFeedbackSubmitted)
                 }
             }
         }
@@ -1130,6 +1161,18 @@ struct FeatureBoardDetail: View {
             if let context = pendingRecording {
                 isRecoveringRecording = true
                 feedback = context.feedback
+                isFeedbackSubmitted = context.testRecordId != nil
+            } else if feedback.isEmpty,
+                      let identity = try? FeatureBerryIdentity.current() {
+                let storedFeedback = SubmittedFeatureFeedback(
+                    appIdentifier: appIdentifier,
+                    baseURL: baseURL,
+                    vendorId: identity.vendorId
+                ).feedback(for: codeword)
+                if let storedFeedback {
+                    feedback = storedFeedback
+                    isFeedbackSubmitted = true
+                }
             }
         }
         .alert("Record your session?", isPresented: $showRecordingConfirmation) {
@@ -1168,7 +1211,12 @@ struct FeatureBoardDetail: View {
                 try await client.submitTestResult(result, telemetry: telemetry)
             }
             onTested(codeword, recordingVendorId ?? identity.vendorId)
-            feedback = ""
+            SubmittedFeatureFeedback(
+                appIdentifier: appIdentifier,
+                baseURL: baseURL,
+                vendorId: recordingVendorId ?? identity.vendorId
+            ).setFeedback(feedback, for: codeword)
+            isFeedbackSubmitted = true
             addVideo = false
             isRecoveringRecording = false
             message = "Thanks for your feedback!"

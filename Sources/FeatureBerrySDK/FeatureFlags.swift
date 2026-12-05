@@ -116,6 +116,20 @@ struct FeatureBerryFeatureClient: Sendable {
         try makeRequest(path: "/api/sdk/app/features", query: [])
     }
 
+    func fetchConfiguration() async throws -> FeatureBerryRemoteAppConfiguration {
+        let infoDictionary = Bundle.main.infoDictionary
+        let version = (infoDictionary?["CFBundleShortVersionString"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let build = (infoDictionary?["CFBundleVersion"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var request = try makeRequest(path: "/api/sdk/v1/configuration", query: [])
+        if let version, !version.isEmpty { request.setValue(version, forHTTPHeaderField: "X-App-Version") }
+        if let build, !build.isEmpty { request.setValue(build, forHTTPHeaderField: "X-App-Build") }
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response: response, data: data)
+        return try JSONDecoder().decode(FeatureBerryRemoteAppConfiguration.self, from: data)
+    }
+
     func fetchHorizon(codeword: String) async throws -> FeatureBerryHorizon {
         let (data, response) = try await session.data(for: makeHorizonRequest(codeword: codeword))
         try Self.validate(response: response, data: data)
@@ -128,7 +142,7 @@ struct FeatureBerryFeatureClient: Sendable {
         return try JSONDecoder().decode(FeatureBerryAppFeaturesResponse.self, from: data).features
     }
 
-    func fetchWhatsNew(releaseCodeword: String) async throws -> FeatureBerryWhatsNew {
+    func fetchWhatsNew(releaseCodeword: String? = nil) async throws -> FeatureBerryWhatsNew {
         let features = try await fetchFeatures()
         let codewords = Set(features.map(\.codeword))
         let horizons = try await withThrowingTaskGroup(of: (String, FeatureBerryHorizon).self) { group in
@@ -144,10 +158,15 @@ struct FeatureBerryFeatureClient: Sendable {
             return values
         }
         let releaseHorizon: FeatureBerryHorizon?
-        if let horizon = horizons[releaseCodeword] {
-            releaseHorizon = horizon
+        if let releaseCodeword,
+           !releaseCodeword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let horizon = horizons[releaseCodeword] {
+                releaseHorizon = horizon
+            } else {
+                releaseHorizon = try? await fetchHorizon(codeword: releaseCodeword)
+            }
         } else {
-            releaseHorizon = try? await fetchHorizon(codeword: releaseCodeword)
+            releaseHorizon = nil
         }
 
         return FeatureBerryWhatsNew(
@@ -181,6 +200,11 @@ struct FeatureBerryFeatureClient: Sendable {
             throw FeatureBerryError.make(statusCode: http.statusCode, responseBody: data)
         }
     }
+}
+
+struct FeatureBerryRemoteAppConfiguration: Decodable, Sendable {
+    let appShortName: String?
+    let releaseCodeword: String?
 }
 
 @MainActor
@@ -221,6 +245,21 @@ public enum FeatureBerry {
     private static var flagsLoadGeneration = 0
     static var flags: [String: FeatureBerryHorizon] = [:]
     static var isPresentingWhatsNew = false
+    static var locallyReachedCodewords: Set<String> = []
+    private static var appConfigurationTask: Task<FeatureBerryRemoteAppConfiguration, Error>?
+    static var resolvedReleaseCodeword: String?
+
+    static func isLocallyReached(appIdentifier: String, baseURL: URL, codeword: String) -> Bool {
+        let scope = [appIdentifier, baseURL.absoluteString, codeword]
+        let key = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? codeword
+        return locallyReachedCodewords.contains(key)
+    }
+
+    static func markLocallyReached(appIdentifier: String, baseURL: URL, codeword: String) {
+        let scope = [appIdentifier, baseURL.absoluteString, codeword]
+        let key = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? codeword
+        locallyReachedCodewords.insert(key)
+    }
     /// Posted on the main actor whenever the cached feature flag map changes.
     public static let flagsDidUpdate = Notification.Name("FeatureBerry.flagsDidUpdate")
     /// The most recent flag-load error, if the last fetch failed.
@@ -238,7 +277,6 @@ public enum FeatureBerry {
             flagDefaults.set(newValue, forKey: userIsTestingDefaultsKey)
             NotificationCenter.default.post(name: userIsTestingChangedNotification, object: nil)
             onUserIsTestingChanged?(newValue)
-            if newValue { reportReachedForTestingFlags() }
         }
     }
 
@@ -246,13 +284,6 @@ public enum FeatureBerry {
     public static var UserIsTesting: Bool { userIsTesting }
 
     public static var isTestingSessionEnabled: Bool { userIsTesting }
-
-    static func reportReachedForTestingFlags() {
-        guard userIsTesting else { return }
-        for (codeword, horizon) in flags where horizon == .testing {
-            reportReached(codeword)
-        }
-    }
 
     /// Changes testing mode. The first time the user enables it they are asked to accept a tester name.
     /// Returns the resulting state; enabling is cancelled if the user declines the name.
@@ -278,12 +309,23 @@ public enum FeatureBerry {
         baseURL: URL = FeatureBerryConfiguration.defaultBaseURL,
         appGroupID: String? = nil
     ) {
+        configureSDK(apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID)
+    }
+
+    private static func configureSDK(
+        apiKey: String,
+        baseURL: URL,
+        appGroupID: String?
+    ) {
         horizons.removeAll()
         pendingHorizonRequests.removeAll()
         features = nil
         handledReached.removeAll()
         flagsLoadTask?.cancel()
         flagsLoadTask = nil
+        appConfigurationTask?.cancel()
+        appConfigurationTask = nil
+        resolvedReleaseCodeword = nil
         flagsLoadGeneration += 1
         flagsLoadError = nil
         client = FeatureBerryFeatureClient(apiKey: apiKey, baseURL: baseURL)
@@ -291,6 +333,11 @@ public enum FeatureBerry {
             apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID))
         configureFlagStorage(appGroupID: appGroupID)
         NotificationCenter.default.post(name: configurationChangedNotification, object: nil)
+        let featureClient = client
+        appConfigurationTask = Task {
+            guard let featureClient else { throw FeatureBerryError.featureFlagsNotConfigured }
+            return try await featureClient.fetchConfiguration()
+        }
         Task { try? await refreshFeatures() }
         Task { await loadFlags() }
     }
@@ -303,6 +350,23 @@ public enum FeatureBerry {
         appGroupID: String? = nil
     ) {
         configure(apiKey: apiKey, baseURL: baseURL, appGroupID: appGroupID)
+    }
+
+    static func resolveAppConfigurationIfNeeded() async throws {
+        if appConfigurationTask == nil, let client {
+            appConfigurationTask = Task { try await client.fetchConfiguration() }
+        }
+        guard let task = appConfigurationTask else { throw FeatureBerryError.featureFlagsNotConfigured }
+        let generation = flagsLoadGeneration
+        do {
+            let configuration = try await task.value
+            guard generation == flagsLoadGeneration else { return }
+            let releaseCodeword = configuration.releaseCodeword?.trimmingCharacters(in: .whitespacesAndNewlines)
+            resolvedReleaseCodeword = releaseCodeword?.isEmpty == false ? releaseCodeword : nil
+        } catch {
+            if generation == flagsLoadGeneration { appConfigurationTask = nil }
+            throw error
+        }
     }
 
     /// Returns a synchronous flag handle. Missing statuses evaluate to `false`.
@@ -324,7 +388,10 @@ public enum FeatureBerry {
             task = flagsLoadTask
         } else {
             let request = Task {
-                try await flagClient.get("/flags", as: FeatureBerryFlagsResponse.self).flags
+                return try await flagClient.get(
+                    "/flags",
+                    as: FeatureBerryFlagsResponse.self
+                ).flags
             }
             flagsLoadTask = request
             task = request
@@ -391,8 +458,7 @@ public enum FeatureBerry {
         return values
     }
 
-    /// Fetches shipped and testing features once for each host-app bundle version.
-    /// Returns `nil` when this version has already been checked.
+    @available(*, deprecated, message: "Use fetchWhatsNewData() instead.")
     public static func fetchWhatsNewData(releaseCodeword: String) async throws -> FeatureBerryWhatsNew? {
         guard let version = whatsNewVersion(from: Bundle.main.infoDictionary),
               shouldCheckWhatsNew(currentVersion: version, lastVersion: UserDefaults.standard.string(
@@ -404,6 +470,24 @@ public enum FeatureBerry {
         isFetchingWhatsNewData = true
         defer { isFetchingWhatsNewData = false }
         let result = try await client.fetchWhatsNew(releaseCodeword: releaseCodeword)
+        UserDefaults.standard.set(version, forKey: whatsNewDefaultsKey)
+        return result
+    }
+
+    public static func fetchWhatsNewData() async throws -> FeatureBerryWhatsNew? {
+        try await resolveAppConfigurationIfNeeded()
+        if let releaseCodeword = resolvedReleaseCodeword {
+            return try await fetchWhatsNewData(releaseCodeword: releaseCodeword)
+        }
+        guard let version = whatsNewVersion(from: Bundle.main.infoDictionary),
+              shouldCheckWhatsNew(currentVersion: version, lastVersion: UserDefaults.standard.string(
+                forKey: whatsNewDefaultsKey)),
+              !isFetchingWhatsNewData
+        else { return nil }
+        guard let client else { throw FeatureBerryError.featureFlagsNotConfigured }
+        isFetchingWhatsNewData = true
+        defer { isFetchingWhatsNewData = false }
+        let result = try await client.fetchWhatsNew()
         UserDefaults.standard.set(version, forKey: whatsNewDefaultsKey)
         return result
     }
@@ -505,9 +589,7 @@ public struct FeatureBerryFeatureFlag {
 
     public var LiveOrUserIsTesting: Bool {
         let horizon = FeatureBerry.flagHorizon(for: codeword)
-        let isTesting = horizon == .testing && FeatureBerry.userIsTesting
-        if isTesting { FeatureBerry.reportReached(codeword) }
-        return horizon == .shipped || isTesting
+        return horizon == .shipped || (horizon == .testing && FeatureBerry.userIsTesting)
     }
 }
 

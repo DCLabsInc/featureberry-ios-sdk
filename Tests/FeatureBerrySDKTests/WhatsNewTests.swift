@@ -26,6 +26,15 @@ import Testing
         #expect(whatsNewSettingsTitle(from: nil) == "What's New")
     }
 
+    @Test func releaseRequestWithoutCodewordUsesOnlyAPIKeyHeader() throws {
+        let request = try client.releaseRequest()
+        let components = try #require(request.url.flatMap {
+            URLComponents(url: $0, resolvingAgainstBaseURL: false)
+        })
+        #expect(components.queryItems == nil)
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "client-key")
+    }
+
     @Test @MainActor func obsoleteAlwaysShowPreferenceDoesNotOverrideVersionChecks() {
         let defaults = UserDefaults.standard
         let key = "com.featureberry.sdk.alwaysShowWhatsNew"

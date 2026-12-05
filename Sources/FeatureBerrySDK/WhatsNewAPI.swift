@@ -44,16 +44,20 @@ struct WhatsNewClient: Sendable {
     let baseURL: URL
     var session: URLSession = .shared
 
-    func releaseRequest(codeword: String) throws -> URLRequest {
-        try request(path: "/api/sdk/v1/releases/whatsnew",
-                    query: [URLQueryItem(name: "codeword", value: codeword)])
+    func releaseRequest(codeword: String? = nil) throws -> URLRequest {
+        if let codeword,
+           !codeword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return try request(path: "/api/sdk/v1/releases/whatsnew",
+                               query: [URLQueryItem(name: "codeword", value: codeword)])
+        }
+        return try request(path: "/api/sdk/v1/releases/whatsnew")
     }
 
     func reviewsRequest() throws -> URLRequest {
         try request(path: "/api/sdk/v1/reviews/showcased")
     }
 
-    func fetchRelease(codeword: String) async throws -> WhatsNewRelease {
+    func fetchRelease(codeword: String? = nil) async throws -> WhatsNewRelease {
         try await fetch(WhatsNewRelease.self, request: releaseRequest(codeword: codeword))
     }
 

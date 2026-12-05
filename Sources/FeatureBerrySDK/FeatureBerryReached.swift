@@ -16,22 +16,18 @@ extension FeatureBerry {
 
     /// Marks a Testing feature as reached on this device and tells FeatureBerry once. Failed reports
     /// are retried the next time the feature is evaluated.
-    static func reportReached(_ codeword: String) {
+    static func reportReached(_ codeword: String, forceSyncedUpdate: Bool = false) {
         let codeword = codeword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !codeword.isEmpty, !handledReached.contains(codeword),
-              let client, let flagClient else { return }
+        guard !codeword.isEmpty else { return }
+
+        if let client {
+            markLocallyReached(appIdentifier: client.apiKey, baseURL: client.baseURL, codeword: codeword)
+        }
+        NotificationCenter.default.post(name: featureReachedNotification, object: codeword)
+
+        guard let client, let flagClient else { return }
 
         guard let identity = try? FeatureBerryIdentity.current() else { return }
-        if identity.testerName.isEmpty {
-            Task { @MainActor in
-                guard let identity = try? await FeatureBerryIdentity.acceptedIdentity(),
-                      !identity.testerName.isEmpty
-                else { return }
-                reportReached(codeword)
-            }
-            return
-        }
-        handledReached.insert(codeword)
 
         let reached = ReachedFeatures(
             appIdentifier: client.apiKey, baseURL: client.baseURL, vendorId: identity.vendorId,
@@ -41,9 +37,16 @@ extension FeatureBerry {
             defaults: flagDefaults, namespace: "featureberry.reachedSynced")
         if !reached.codewords.contains(codeword) {
             reached.setReached(true, for: codeword)
-            NotificationCenter.default.post(name: featureReachedNotification, object: nil)
         }
-        guard !synced.codewords.contains(codeword) else { return }
+
+        // Reached state is local and immediate. The API requires a tester name, so wait until
+        // the user has accepted one before sending or updating the reached record.
+        guard !identity.testerName.isEmpty else { return }
+
+        guard forceSyncedUpdate || (!handledReached.contains(codeword) && !synced.codewords.contains(codeword)) else {
+            return
+        }
+        handledReached.insert(codeword)
 
         Task {
             let formatter = ISO8601DateFormatter()

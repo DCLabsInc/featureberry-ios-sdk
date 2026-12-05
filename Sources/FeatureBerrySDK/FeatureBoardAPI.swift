@@ -159,6 +159,31 @@ struct TestedFeatures {
     }
 }
 
+struct SubmittedFeatureFeedback {
+    let appIdentifier: String
+    let baseURL: URL
+    let vendorId: String
+    var defaults: UserDefaults = .standard
+
+    private var key: String {
+        let scope = [appIdentifier, baseURL.absoluteString, vendorId]
+        let encoded = (try? JSONEncoder().encode(scope).base64EncodedString()) ?? ""
+        return "featureberry.submittedFeatureFeedback.\(encoded)"
+    }
+
+    func feedback(for codeword: String) -> String? {
+        guard !codeword.isEmpty else { return nil }
+        return defaults.dictionary(forKey: key)?[codeword] as? String
+    }
+
+    func setFeedback(_ feedback: String, for codeword: String) {
+        guard !codeword.isEmpty else { return }
+        var values = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+        values[codeword] = feedback
+        defaults.set(values, forKey: key)
+    }
+}
+
 struct ReachedFeatures {
     let appIdentifier: String
     let baseURL: URL

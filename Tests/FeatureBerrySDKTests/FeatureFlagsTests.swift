@@ -32,7 +32,11 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let isFlagsRequest = request.url?.path == "/api/sdk/v1/flags"
         let isFailure = request.url?.host == "failure.example"
-        let statusCode = isFlagsRequest ? (isFailure ? 503 : 200) : 404
+        let hasAPIKey = request.value(forHTTPHeaderField: "X-Api-Key") == "sdk-key"
+        let hasNoQuery = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.query } == nil
+        let statusCode = isFlagsRequest
+            ? (isFailure ? 503 : (hasAPIKey && hasNoQuery ? 200 : 400))
+            : 404
         let body = statusCode == 200
             ? #"{"flags":{"prairie-bison":"Shipped","testing-bison":"Testing"}}"#
             : #"{"error":"unavailable","message":"Flag service unavailable."}"#
@@ -132,6 +136,28 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
 }
 
 @Suite(.serialized) @MainActor struct FeatureFlagEvaluationTests {
+    @Test func appGroupReachedRecordsUseConfiguredDefaults() throws {
+        let suiteName = "FeatureBerrySDKTests.reached.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let previousDefaults = FeatureBerry.flagDefaults
+        defer {
+            FeatureBerry.flagDefaults = previousDefaults
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        FeatureBerry.configureFlagStorage(appGroupID: suiteName)
+        let url = try #require(URL(string: "https://example.com"))
+        let reached = ReachedFeatures(
+            appIdentifier: "app", baseURL: url, vendorId: "tester",
+            defaults: FeatureBerry.flagDefaults)
+        reached.setReached(true, for: "prairie-bison")
+
+        let boardRead = ReachedFeatures(
+            appIdentifier: "app", baseURL: url, vendorId: "tester",
+            defaults: FeatureBerry.flagDefaults)
+        #expect(boardRead.codewords == ["prairie-bison"])
+    }
+
     @Test func testingModeUsesConfiguredSharedDefaults() throws {
         let suiteName = "FeatureBerrySDKTests.userIsTesting.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -163,6 +189,32 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         #expect(FeatureBerry.userIsTesting)
     }
 
+    @Test func configuringWithApiKeyOnlyUsesSdkKeyConfiguration() {
+        let previousClient = FeatureBerry.client
+        let previousFlagClient = FeatureBerry.flagClient
+        defer {
+            FeatureBerry.client = previousClient
+            FeatureBerry.flagClient = previousFlagClient
+        }
+
+        FeatureBerry.configure(apiKey: "sdk-key")
+        #expect(FeatureBerry.client?.apiKey == "sdk-key")
+        #expect(FeatureBerry.flagClient?.configuration.apiKey == "sdk-key")
+        #expect(FeatureBerry.flagClient?.configuration.appShortName == nil)
+    }
+
+    @Test func configurationResponseResolvesAppAndRelease() throws {
+        let data = Data(#"{"appShortName":"Walkies","releaseCodeword":"release-v2"}"#.utf8)
+        let configuration = try JSONDecoder().decode(
+            FeatureBerryRemoteAppConfiguration.self, from: data)
+        #expect(configuration.appShortName == "Walkies")
+        #expect(configuration.releaseCodeword == "release-v2")
+        let keyOnly = try JSONDecoder().decode(
+            FeatureBerryRemoteAppConfiguration.self, from: Data(#"{"releaseCodeword":"release-v2"}"#.utf8))
+        #expect(keyOnly.appShortName == nil)
+        #expect(keyOnly.releaseCodeword == "release-v2")
+    }
+
     @Test func loadFlagsWaitsForServerAndPersistsTheMap() async throws {
         let suiteName = "FeatureBerrySDKTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -174,7 +226,8 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         sessionConfiguration.protocolClasses = [FeatureFlagsMockProtocol.self]
         let session = URLSession(configuration: sessionConfiguration)
         let configuration = FeatureBerryConfiguration(
-            apiKey: "sdk-key", baseURL: URL(string: "https://portal.example")!, appGroupID: suiteName)
+            apiKey: "sdk-key", baseURL: URL(string: "https://portal.example")!,
+            appGroupID: suiteName, appShortName: "sample")
         #expect(configuration.appGroupID == suiteName)
         FeatureBerry.flagClient = FeatureBerryClient(configuration: configuration, session: session)
         FeatureBerry.flagDefaults = defaults
@@ -233,7 +286,8 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         sessionConfiguration.protocolClasses = [FeatureFlagsMockProtocol.self]
         let session = URLSession(configuration: sessionConfiguration)
         FeatureBerry.flagClient = FeatureBerryClient(configuration: FeatureBerryConfiguration(
-            apiKey: "sdk-key", baseURL: URL(string: "https://failure.example")!), session: session)
+            apiKey: "sdk-key", baseURL: URL(string: "https://failure.example")!,
+            appShortName: "sample"), session: session)
         FeatureBerry.flags = ["cached": .shipped]
         FeatureBerry.flagsLoadError = nil
         defer {
@@ -290,6 +344,57 @@ private final class FeatureFlagsMockProtocol: URLProtocol, @unchecked Sendable {
         FeatureBerry.cacheHorizon(.shipped, for: "shipped")
         #expect(!FeatureBerry.Feature("shipped").Testing)
         FeatureBerry.userIsTesting = false
+    }
+
+    @Test func onlyTestingPropertyEvaluationMarksAFeatureReached() throws {
+        let suiteName = "FeatureBerrySDKTests.reachedEvaluation.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let url = try #require(URL(string: "https://portal.example"))
+        let previousClient = FeatureBerry.client
+        let previousDefaults = FeatureBerry.flagDefaults
+        let previousFlags = FeatureBerry.flags
+        let previousUserIsTesting = FeatureBerry.userIsTesting
+        defer {
+            FeatureBerry.client = previousClient
+            FeatureBerry.flagDefaults = previousDefaults
+            FeatureBerry.flags = previousFlags
+            FeatureBerry.userIsTesting = previousUserIsTesting
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        FeatureBerry.flagDefaults = defaults
+        FeatureBerry.flags = [:]
+        FeatureBerry.client = FeatureBerryFeatureClient(
+            apiKey: "sdk-key", baseURL: url)
+        FeatureBerry.cacheHorizon(.testing, for: "prairie-bison")
+        FeatureBerry.cacheHorizon(.testing, for: "second-bison")
+        FeatureBerry.userIsTesting = true
+
+        #expect(FeatureBerry.Feature("prairie-bison").LiveOrUserIsTesting)
+        #expect(!FeatureBerry.isLocallyReached(
+            appIdentifier: "sdk-key", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(
+            appIdentifier: "sdk-key", baseURL: url, codeword: "second-bison"))
+
+        #expect(FeatureBerry.Feature("prairie-bison").Testing)
+        #expect(FeatureBerry.isLocallyReached(
+            appIdentifier: "sdk-key", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(
+            appIdentifier: "sdk-key", baseURL: url, codeword: "second-bison"))
+    }
+
+    @Test func locallyReachedFlagsAreScopedToAppAndServer() throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let otherURL = try #require(URL(string: "https://other.example"))
+        let previous = FeatureBerry.locallyReachedCodewords
+        FeatureBerry.locallyReachedCodewords = []
+        defer { FeatureBerry.locallyReachedCodewords = previous }
+
+        FeatureBerry.markLocallyReached(appIdentifier: "app", baseURL: url, codeword: "prairie-bison")
+
+        #expect(FeatureBerry.isLocallyReached(appIdentifier: "app", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(appIdentifier: "other", baseURL: url, codeword: "prairie-bison"))
+        #expect(!FeatureBerry.isLocallyReached(appIdentifier: "app", baseURL: otherURL, codeword: "prairie-bison"))
     }
 
     @Test func liveOrUserIsTestingFlagsPassForLiveOrOptedInTestingFeatures() {
